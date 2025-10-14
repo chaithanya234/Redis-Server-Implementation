@@ -8,9 +8,10 @@ import (
 	"strings"
 )
 
-
 var _ = net.Listen
 var _ = os.Exit
+
+var keyValuePair map[string]string
 
 func handleConnection(conn net.Conn) {
 	defer conn.Close()
@@ -40,6 +41,30 @@ func handleConnection(conn net.Conn) {
 				} else {
 					conn.Write([]byte("-ERR wrong number of arguments for 'echo' command\r\n"))
 				}
+			case "SET":
+				if len(value.array) == 3 {
+					keyValuePair = make(map[string]string)
+					key := value.array[1].bulk
+					val := value.array[2].bulk
+					keyValuePair[key] = val
+					response := fmt.Sprintf("+%s\r\n", "OK")
+					conn.Write([]byte(response))
+				} else {
+					conn.Write([]byte("-ERR wrong number of arguments for 'set' command\r\n"))
+				}
+			case "GET":
+				if len(value.array) == 2 {
+					key := value.array[1].bulk;
+					val, ok := keyValuePair[key]
+					if !ok {
+						conn.Write([]byte("$-1\r\n"))
+						continue
+					}
+					response := fmt.Sprintf("$%d\r\n%s\r\n", len(val), val)
+        			conn.Write([]byte(response))
+				} else {
+					conn.Write([]byte("-ERR wrong number of arguments for 'get' command\r\n"))
+				}
 			default:
 				conn.Write([]byte("-ERR unknown command\r\n"))
 			}
@@ -51,7 +76,7 @@ func handleConnection(conn net.Conn) {
 
 func main() {
 	fmt.Println("Logs from your program will appear here!")
-
+	keyValuePair = make(map[string]string)
 	
 	l, err := net.Listen("tcp", "0.0.0.0:6379")
 	if err != nil {
