@@ -1,10 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"net"
 	"os"
-	"bufio"
+	"strings"
 )
 
 // Ensures gofmt doesn't remove the "net" and "os" imports in stage 1 (feel free to remove this!)
@@ -27,21 +28,15 @@ func main() {
 	}
 	defer conn.Close()
 
-	reader := bufio.NewReader(conn)
+	scanner := bufio.NewScanner(conn)
 
-	for {
-		_, readErr := reader.ReadString('\n')
-		if readErr != nil {
-			fmt.Printf("Connection closed: %v\n", readErr)
-            break 
-		}
-	 
-		_, writeErr := conn.Write([]byte("+PONG\r\n"))
-		if err != nil {
-			fmt.Printf("Write error: %v\n", writeErr)
-            break
+	for scanner.Scan() {
+		text := scanner.Text()
+		if strings.TrimSpace(text) == "PING" {
+			conn.Write([]byte("+PONG\r\n"))
 		}
 	}
-	conn.Write([]byte("+PONG\r\n"))
+	
+	
 
 }
