@@ -8,17 +8,43 @@ import (
 	"strings"
 )
 
-// Ensures gofmt doesn't remove the "net" and "os" imports in stage 1 (feel free to remove this!)
+
 var _ = net.Listen
 var _ = os.Exit
 
 func handleConnection(conn net.Conn) {
-	scanner := bufio.NewScanner(conn)
+	defer conn.Close()
+	
+	respParser := NewResp(bufio.NewReader(conn))
+	
+	for {
+		value, err := respParser.Read()
+		if err != nil {
+			fmt.Printf("Error reading RESP: %v\n", err)
+            return
+		}
 
-	for scanner.Scan() {
-		text := scanner.Text()
-		if strings.TrimSpace(text) == "PING" {
-			conn.Write([]byte("+PONG\r\n"))
+		if value.typ == "array" && len(value.array) > 0 {
+			command := strings.ToUpper(value.array[0].bulk)
+
+			switch command {
+			case "PING":
+				conn.Write([]byte("+PONG\r\n"))
+
+			case "ECHO":
+				if len(value.array) >= 2 {
+					message := value.array[1].bulk
+
+					response := fmt.Sprintf("$%d\r\n%s\r\n", len(message), message)
+					conn.Write([]byte(response))
+				} else {
+					conn.Write([]byte("-ERR wrong number of arguments for 'echo' command\r\n"))
+				}
+			default:
+				conn.Write([]byte("-ERR unknown command\r\n"))
+			}
+
+
 		}
 	}
 }
