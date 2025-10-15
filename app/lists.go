@@ -150,26 +150,69 @@ func popFront(l *list.List) interface{} {
 }
 
 func HandleLpopCommand(conn net.Conn, args []resp.Value, lists map[string]*list.List) {
-    if len(args) != 2 {
+    if len(args) < 2 || len(args) > 3 {
         conn.Write([]byte("-ERR wrong number of arguments for 'lpop' command\r\n"))
         return
     }
 
     key := args[1].Bulk
-
     currentList, exists := lists[key]
     if !exists || currentList == nil || currentList.Len() == 0 {
-        response := "$-1\r\n"
-        conn.Write([]byte(response))
+        conn.Write([]byte("$-1\r\n"))  
         return
     }
-    element := popFront(currentList)
-    if elementStr, ok := element.(string); ok {
-        response := fmt.Sprintf("$%d\r\n%s\r\n", len(elementStr), elementStr)
-        conn.Write([]byte(response))
-    } else {
-        elementStr := fmt.Sprintf("%v", element)
-        response := fmt.Sprintf("$%d\r\n%s\r\n", len(elementStr), elementStr)
-        conn.Write([]byte(response))
+
+    // single element
+    if len(args) == 2 {
+        element := popFront(currentList)
+        if element == nil {
+            conn.Write([]byte("$-1\r\n"))
+            return
+        }
+        
+        if elementStr, ok := element.(string); ok {
+            response := fmt.Sprintf("$%d\r\n%s\r\n", len(elementStr), elementStr)
+            conn.Write([]byte(response))
+        } else {
+            elementStr := fmt.Sprintf("%v", element)
+            response := fmt.Sprintf("$%d\r\n%s\r\n", len(elementStr), elementStr)
+            conn.Write([]byte(response))
+        }
+        return
     }
+
+    // multiple elements
+    countStr := args[2].Bulk
+    count, err := strconv.Atoi(countStr)
+    if err != nil || count < 0 {
+        conn.Write([]byte("-ERR value is not an integer or out of range\r\n"))
+        return
+    }
+
+    if count == 0 {
+        conn.Write([]byte("*0\r\n"))
+        return
+    }
+
+    var poppedElements []string
+    for i := 0; i < count && currentList.Len() > 0; i++ {
+        element := popFront(currentList)
+        if element == nil {
+            break
+        }
+        
+        if elementStr, ok := element.(string); ok {
+            poppedElements = append(poppedElements, elementStr)
+        } else {
+            elementStr := fmt.Sprintf("%v", element)
+            poppedElements = append(poppedElements, elementStr)
+        }
+    }
+
+    response := fmt.Sprintf("*%d\r\n", len(poppedElements))
+    for _, element := range poppedElements {
+        response += fmt.Sprintf("$%d\r\n%s\r\n", len(element), element)
+    }
+    
+    conn.Write([]byte(response))
 }
