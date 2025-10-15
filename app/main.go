@@ -56,6 +56,9 @@ func handleConnection(conn net.Conn) {
             case "RPUSH":
                 HandleRpushCommand(conn, value.Array, lists)
                 
+            case "LRANGE":
+                HandleLrangeCommand(conn, value.Array, lists)
+                
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
             }
