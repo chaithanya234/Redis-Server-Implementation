@@ -126,3 +126,50 @@ func HandleLlenCommand(conn net.Conn, args []resp.Value, lists map[string]*list.
     response := fmt.Sprintf(":%d\r\n", currentList.Len())
     conn.Write([]byte(response))
 }
+
+func popBack(l *list.List) interface{} {
+    if l.Len() == 0 {
+        return nil
+    }
+    
+    back := l.Back()
+    value := back.Value
+    l.Remove(back)
+    return value
+}
+
+func popFront(l *list.List) interface{} {
+    if l.Len() == 0 {
+        return nil
+    }
+    
+    front := l.Front()
+    value := front.Value
+    l.Remove(front)
+    return value
+}
+
+func HandleLpopCommand(conn net.Conn, args []resp.Value, lists map[string]*list.List) {
+    if len(args) != 2 {
+        conn.Write([]byte("-ERR wrong number of arguments for 'lpop' command\r\n"))
+        return
+    }
+
+    key := args[1].Bulk
+
+    currentList, exists := lists[key]
+    if !exists || currentList == nil || currentList.Len() == 0 {
+        response := "$-1\r\n"
+        conn.Write([]byte(response))
+        return
+    }
+    element := popFront(currentList)
+    if elementStr, ok := element.(string); ok {
+        response := fmt.Sprintf("$%d\r\n%s\r\n", len(elementStr), elementStr)
+        conn.Write([]byte(response))
+    } else {
+        elementStr := fmt.Sprintf("%v", element)
+        response := fmt.Sprintf("$%d\r\n%s\r\n", len(elementStr), elementStr)
+        conn.Write([]byte(response))
+    }
+}
