@@ -1,4 +1,4 @@
-package main
+package resp
 
 import (
 	"net"
@@ -9,19 +9,19 @@ import (
 
 func HandleSetCommand(conn net.Conn, args []Value, storage *Storage) {
     if len(args) == 3 {
-        key := args[1].bulk
-		value := args[2].bulk
+        key := args[1].Bulk
+		value := args[2].Bulk
 		
 		storage.Set(key, value)
 		
 		response := "+OK\r\n"
 		conn.Write([]byte(response))
     } else if len(args) == 5 {
-		key := args[1].bulk
-		value := args[2].bulk
+		key := args[1].Bulk
+		value := args[2].Bulk
 
-		expiryType := strings.ToUpper(args[3].bulk)
-		expiryValue, err := strconv.Atoi(args[4].bulk)
+		expiryType := strings.ToUpper(args[3].Bulk)
+		expiryValue, err := strconv.Atoi(args[4].Bulk)
 		if err != nil || expiryValue <= 0 {
             conn.Write([]byte("-ERR invalid expire time\r\n"))
             return

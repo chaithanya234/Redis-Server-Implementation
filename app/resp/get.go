@@ -1,4 +1,4 @@
-package main
+package resp
 
 import (
     "fmt"
@@ -11,7 +11,7 @@ func HandleGetCommand(conn net.Conn, args []Value, storage *Storage) {
         return
     }
     
-    key := args[1].bulk
+    key := args[1].Bulk
     value, exists := storage.Get(key)
     
     if !exists {

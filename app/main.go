@@ -6,18 +6,23 @@ import (
     "net"
     "os"
     "strings"
+    "container/list"
+    "github.com/codecrafters-io/redis-starter-go/app/resp"
 )
 
 var _ = net.Listen
 var _ = os.Exit
 
 // Global storage instance
-var storage *Storage
+var storage *resp.Storage
+
+var lists map[string]*list.List
+
 
 func handleConnection(conn net.Conn) {
     defer conn.Close()
     
-    respParser := NewResp(bufio.NewReader(conn))
+    respParser := resp.NewResp(bufio.NewReader(conn))
     
     for {
         value, err := respParser.Read()
@@ -26,16 +31,16 @@ func handleConnection(conn net.Conn) {
             return
         }
 
-        if value.typ == "array" && len(value.array) > 0 {
-            command := strings.ToUpper(value.array[0].bulk)
+        if value.Typ == "array" && len(value.Array) > 0 {
+            command := strings.ToUpper(value.Array[0].Bulk)
 
             switch command {
             case "PING":
                 conn.Write([]byte("+PONG\r\n"))
                 
             case "ECHO":
-                if len(value.array) >= 2 {
-                    message := value.array[1].bulk
+                if len(value.Array) >= 2 {
+                    message := value.Array[1].Bulk
                     response := fmt.Sprintf("$%d\r\n%s\r\n", len(message), message)
                     conn.Write([]byte(response))
                 } else {
@@ -43,10 +48,13 @@ func handleConnection(conn net.Conn) {
                 }
                 
             case "SET":
-                HandleSetCommand(conn, value.array, storage)
+                resp.HandleSetCommand(conn, value.Array, storage)
                 
             case "GET":
-                HandleGetCommand(conn, value.array, storage)
+                resp.HandleGetCommand(conn, value.Array, storage)
+            
+            case "RPUSH":
+                HandleRpushCommand(conn, value.Array, lists)
                 
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
@@ -58,7 +66,8 @@ func handleConnection(conn net.Conn) {
 func main() {
     fmt.Println("Logs from your program will appear here!")
     
-    storage = NewStorage()
+    storage = resp.NewStorage()
+    lists = make(map[string]*list.List)
     
     l, err := net.Listen("tcp", "0.0.0.0:6379")
     if err != nil {
