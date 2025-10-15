@@ -8,7 +8,9 @@ import (
 
 	"github.com/codecrafters-io/redis-starter-go/app/resp"
 )
-
+func sameSign(startIdx, lastIdx int) bool {
+    return (startIdx > 0 && lastIdx > 0) || (startIdx < 0 && lastIdx < 0)
+}
 func HandleRpushCommand(conn net.Conn, args []resp.Value, lists map[string]*list.List) {
     if len(args) < 3 {
         conn.Write([]byte("-ERR wrong number of arguments for 'rpush' command\r\n"))
@@ -36,7 +38,7 @@ func HandleRpushCommand(conn net.Conn, args []resp.Value, lists map[string]*list
 
 func HandleLrangeCommand(conn net.Conn, args []resp.Value, lists map[string]*list.List) {
 	if len(args) != 4 {
-        conn.Write([]byte("-ERR wrong number of arguments for 'rpush' command\r\n"))
+        conn.Write([]byte("-ERR wrong number of arguments for 'lrange' command\r\n"))
         return
     }
 
@@ -51,8 +53,10 @@ func HandleLrangeCommand(conn net.Conn, args []resp.Value, lists map[string]*lis
 		response := "*0\r\n"
     	conn.Write([]byte(response))
 	}
-	currentList, exits := lists[key]
-	if !exits || startIdx >= currentList.Len() || startIdx > lastIdx {
+
+	currentList, exists := lists[key]
+    signCheck := sameSign(startIdx, lastIdx)
+	if !exists || startIdx >= currentList.Len() || ((signCheck) && (startIdx > lastIdx)) {
 		response := "*0\r\n"
     	conn.Write([]byte(response))
 		return	
@@ -62,6 +66,17 @@ func HandleLrangeCommand(conn net.Conn, args []resp.Value, lists map[string]*lis
 		lastIdx = currentList.Len()
 	}
 
+    if lastIdx < 0 && -currentList.Len() > lastIdx {
+        lastIdx = 0
+    }
+
+    if startIdx < 0 {
+        startIdx = currentList.Len() + startIdx
+    }
+
+    if lastIdx < 0 {
+        lastIdx = currentList.Len() + lastIdx
+    }
 	var elements []string
     i := 0
     for e := currentList.Front(); e != nil; e = e.Next() {
