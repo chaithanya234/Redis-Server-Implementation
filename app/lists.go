@@ -26,7 +26,7 @@ func HandlePushCommand(conn net.Conn, args []resp.Value, lists map[string]*list.
     currentList := lists[key]
     
     elementsAdded := 0
-    if(pushBack == true) {
+    if pushBack {
         for i := 2; i < len(args); i++ {
             element := args[i].Bulk
             currentList.PushBack(element)
@@ -105,5 +105,24 @@ func HandleLrangeCommand(conn net.Conn, args []resp.Value, lists map[string]*lis
         response += fmt.Sprintf("$%d\r\n%s\r\n", len(element), element)  
     }
     
+    conn.Write([]byte(response))
+}
+
+func HandleLlenCommand(conn net.Conn, args []resp.Value, lists map[string]*list.List) {
+    if len(args) != 2 {
+        conn.Write([]byte("-ERR wrong number of arguments for 'llen' command\r\n"))
+        return
+    }
+
+    key := args[1].Bulk
+    currentList, exists := lists[key]
+
+     if !exists || currentList == nil {
+        response := ":0\r\n"
+        conn.Write([]byte(response))
+        return
+    }
+
+    response := fmt.Sprintf(":%d\r\n", currentList.Len())
     conn.Write([]byte(response))
 }

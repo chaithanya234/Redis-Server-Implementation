@@ -62,6 +62,9 @@ func handleConnection(conn net.Conn) {
             case "LRANGE":
                 HandleLrangeCommand(conn, value.Array, lists)
                 
+            case "LLEN":
+                HandleLlenCommand(conn, value.Array, lists)
+
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
             }
