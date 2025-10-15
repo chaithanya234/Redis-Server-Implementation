@@ -54,7 +54,10 @@ func handleConnection(conn net.Conn) {
                 resp.HandleGetCommand(conn, value.Array, storage)
             
             case "RPUSH":
-                HandleRpushCommand(conn, value.Array, lists)
+                HandlePushCommand(conn, value.Array, lists, true)
+            
+            case "LPUSH":
+                HandlePushCommand(conn, value.Array, lists, false)
                 
             case "LRANGE":
                 HandleLrangeCommand(conn, value.Array, lists)

@@ -11,7 +11,7 @@ import (
 func sameSign(startIdx, lastIdx int) bool {
     return (startIdx > 0 && lastIdx > 0) || (startIdx < 0 && lastIdx < 0)
 }
-func HandleRpushCommand(conn net.Conn, args []resp.Value, lists map[string]*list.List) {
+func HandlePushCommand(conn net.Conn, args []resp.Value, lists map[string]*list.List, pushBack bool) {
     if len(args) < 3 {
         conn.Write([]byte("-ERR wrong number of arguments for 'rpush' command\r\n"))
         return
@@ -26,11 +26,20 @@ func HandleRpushCommand(conn net.Conn, args []resp.Value, lists map[string]*list
     currentList := lists[key]
     
     elementsAdded := 0
-    for i := 2; i < len(args); i++ {
-        element := args[i].Bulk
-        currentList.PushBack(element)
-        elementsAdded++
+    if(pushBack == true) {
+        for i := 2; i < len(args); i++ {
+            element := args[i].Bulk
+            currentList.PushBack(element)
+            elementsAdded++
+        }
+    } else {
+        for i := 2; i < len(args); i++ {
+            element := args[i].Bulk
+            currentList.PushFront(element)
+            elementsAdded++
+        }
     }
+
     
     response := fmt.Sprintf(":%d\r\n", currentList.Len())
     conn.Write([]byte(response))
