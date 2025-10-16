@@ -1,23 +1,23 @@
 package resp
 
 import (
-    "sync"
-    "time"
+	"sync"
+	"time"
 )
 
 type StorageItem struct {
-    Value     string
+    Value     interface{}
     ExpiresAt time.Time
 }
 
 type Storage struct {
-    data map[string]*StorageItem
+    Data map[string]*StorageItem
     mu   sync.RWMutex
 }
 
 func NewStorage() *Storage {
     return &Storage{
-        data: make(map[string]*StorageItem),
+        Data: make(map[string]*StorageItem),
     }
 }
 
@@ -26,7 +26,7 @@ func (s *Storage) Set(key, value string) {
     s.mu.Lock()
     defer s.mu.Unlock()
     
-    s.data[key] = &StorageItem{
+    s.Data[key] = &StorageItem{
         Value:     value,
         ExpiresAt: time.Time{}, // Zero value = no expiration
     }
@@ -37,24 +37,24 @@ func (s *Storage) SetWithExpiration(key, value string, duration time.Duration) {
     defer s.mu.Unlock()
     
     expiresAt := time.Now().Add(duration)
-    s.data[key] = &StorageItem{
+    s.Data[key] = &StorageItem{
         Value:     value,
         ExpiresAt: expiresAt,
     }
 }
 
-func (s *Storage) Get(key string) (string, bool) {
+func (s *Storage) Get(key string) (interface{}, bool) {
     s.mu.Lock()
     defer s.mu.Unlock()
     
-    item, exists := s.data[key]
+    item, exists := s.Data[key]
     if !exists {
         return "", false
     }
     
     // Check if expired (skip check if ExpiresAt is zero)
     if !item.ExpiresAt.IsZero() && time.Now().After(item.ExpiresAt) {
-        delete(s.data, key) // Remove expired key
+        delete(s.Data, key) // Remove expired key
         return "", false
     }
     
@@ -65,9 +65,9 @@ func (s *Storage) Unset(key string) bool {
     s.mu.Lock()
     defer s.mu.Unlock()
     
-    _, exists := s.data[key]
+    _, exists := s.Data[key]
     if exists {
-        delete(s.data, key)
+        delete(s.Data, key)
     }
     return exists
 }
