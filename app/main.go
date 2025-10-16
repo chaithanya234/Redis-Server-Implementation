@@ -67,6 +67,9 @@ func handleConnection(conn net.Conn) {
                 
             case "LPOP":
                 HandleLpopCommand(conn, value.Array, lists)
+                
+            case "BLPOP":
+                HandleBlpopCommand(conn, value.Array, lists)
 
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
