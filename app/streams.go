@@ -16,6 +16,11 @@ type StreamEntry struct {
     Fields map[string]string
 }
 
+type StreamResult struct {
+    Key     string
+    Entries []*StreamEntry
+}
+
 type Stream struct {
     Entries *list.List
 }
@@ -277,55 +282,73 @@ func HandleXreadCommand(conn net.Conn, args []resp.Value, storage *resp.Storage)
         return
     }
 
-    key := args[2].Bulk
-    startId := args[3].Bulk
-
-    item, exists := storage.Data[key]
-    if !exists {
-        conn.Write([]byte("*0\r\n"))  
-        return
-    }
-
-    stream, ok := item.Value.(*Stream)
-    if !ok || stream.Entries == nil {
-        conn.Write([]byte("*0\r\n"))
-        return
-    }
-
-    startMillis, startSeq := parseID(startId)
-
-    var matchingEntries []*StreamEntry
-    for e := stream.Entries.Front(); e != nil; e = e.Next() {
-        entry := e.Value.(*StreamEntry)
-        entryMillis, entrySeq := parseID(entry.ID)
-
-        if entryMillis > startMillis || (entryMillis == startMillis && entrySeq > startSeq) {
-            matchingEntries = append(matchingEntries, entry)
-        }
-    }
-
-    if len(matchingEntries) == 0 {
-        conn.Write([]byte("*0\r\n"))
-        return
-    }
-
-    // XREAD returns array of streams: [[stream_key, [entries]]]
-    response := "*1\r\n"                                                    // 1 stream
-    response += "*2\r\n"                                                    // Stream has 2 elements: key + entries
-    response += fmt.Sprintf("$%d\r\n%s\r\n", len(key), key)                // Stream key
-    response += fmt.Sprintf("*%d\r\n", len(matchingEntries))               // Array of entries
+    streams := args[2:]
     
-    for _, entry := range matchingEntries {
-        fieldCount := len(entry.Fields) * 2
-        response += "*2\r\n"                                                // Entry has 2 elements: ID + fields
-        response += fmt.Sprintf("$%d\r\n%s\r\n", len(entry.ID), entry.ID)  // Entry ID
-        response += fmt.Sprintf("*%d\r\n", fieldCount)                     // Fields array
+    if len(streams)%2 != 0 {
+        conn.Write([]byte("-ERR syntax error\r\n"))
+        return
+    }
+
+    numStreams := len(streams) / 2
+    keys := streams[:numStreams]        // keys
+    ids := streams[numStreams:]         // corresponding IDs
+
+    var resultStreams []StreamResult
+
+    for i := 0; i < numStreams; i++ {
+        key := keys[i].Bulk
+        startId := ids[i].Bulk
         
-        for field, value := range entry.Fields {
-            response += fmt.Sprintf("$%d\r\n%s\r\n", len(field), field)    // Field name
-            response += fmt.Sprintf("$%d\r\n%s\r\n", len(value), value)    // Field value
+        item, exists := storage.Data[key]
+        if !exists {
+            continue 
+        }
+
+        stream, ok := item.Value.(*Stream)
+        if !ok || stream.Entries == nil {
+            continue
+        }
+
+        startMillis, startSeq := parseID(startId)
+        var matchingEntries []*StreamEntry
+        
+        for e := stream.Entries.Front(); e != nil; e = e.Next() {
+            entry := e.Value.(*StreamEntry)
+            entryMillis, entrySeq := parseID(entry.ID)
+
+            if entryMillis > startMillis || (entryMillis == startMillis && entrySeq > startSeq) {
+                matchingEntries = append(matchingEntries, entry)
+            }
+        }
+
+        if len(matchingEntries) > 0 {
+            resultStreams = append(resultStreams, StreamResult{
+                Key:     key,
+                Entries: matchingEntries,
+            })
         }
     }
+
+    response := fmt.Sprintf("*%d\r\n", len(resultStreams))
+    
+    for _, streamResult := range resultStreams {
+        response += "*2\r\n" 
+        response += fmt.Sprintf("$%d\r\n%s\r\n", len(streamResult.Key), streamResult.Key)
+        response += fmt.Sprintf("*%d\r\n", len(streamResult.Entries))
+        
+        for _, entry := range streamResult.Entries {
+            fieldCount := len(entry.Fields) * 2
+            response += "*2\r\n" 
+            response += fmt.Sprintf("$%d\r\n%s\r\n", len(entry.ID), entry.ID)
+            response += fmt.Sprintf("*%d\r\n", fieldCount)
+            
+            for field, value := range entry.Fields {
+                response += fmt.Sprintf("$%d\r\n%s\r\n", len(field), field)
+                response += fmt.Sprintf("$%d\r\n%s\r\n", len(value), value)
+            }
+        }
+    }
+    
     conn.Write([]byte(response))
 }
 
