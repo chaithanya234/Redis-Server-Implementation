@@ -4,6 +4,8 @@ import (
 	"net"
 	"container/list"
 	"fmt"
+	"strconv"
+	"strings"
 	"github.com/codecrafters-io/redis-starter-go/app/resp"
 )
 
@@ -17,6 +19,9 @@ type StreamItem struct {
 
 type VectorSet struct {
 }
+
+var PrevMilliSec int = -1
+var PrevSeqNum int = -1
 
 
 func (s *Stream) setStream(streams []resp.Value) {
@@ -35,6 +40,41 @@ func (s *Stream) setStream(streams []resp.Value) {
     }
 }
 
+func handleStreamId(streamId string, conn net.Conn) bool {
+	fmt.Println(streamId)
+	if streamId == "0-0" {
+		conn.Write([]byte("-ERR The ID specified in XADD must be greater than 0-0\r\n"))
+		return false
+	}
+	parts := strings.Split(streamId, "-")
+	if len(parts) != 2 {
+        conn.Write([]byte("-ERR Invalid stream ID format\r\n"))
+        return false
+    }
+    
+    milliSecondsTime := parts[0]
+    sequenceNumber := parts[1]
+
+    milliSec, err1 := strconv.Atoi(milliSecondsTime)
+    seqNum, err2 := strconv.Atoi(sequenceNumber)
+    
+    if err1 != nil || err2 != nil {
+        conn.Write([]byte("-ERR Invalid stream ID format\r\n"))
+        return false
+    }
+
+    if (milliSec < PrevMilliSec) || 
+       (milliSec == PrevMilliSec && seqNum <= PrevSeqNum) {
+        conn.Write([]byte("-ERR The ID specified in XADD is equal or smaller than the target stream top item\r\n"))
+        return false
+    }
+
+    PrevMilliSec = milliSec
+    PrevSeqNum = seqNum
+    
+    return true
+}
+
 func HandleXaddCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
     if len(args) < 5 {  
         conn.Write([]byte("-ERR wrong number of arguments for 'xadd' command\r\n"))
@@ -44,6 +84,10 @@ func HandleXaddCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) 
     key := args[1].Bulk
     streamId := args[2].Bulk
     streams := args[3:]  
+
+	if !handleStreamId(streamId, conn) {
+		return
+	}
 
     stream := &Stream{}
     stream.setStream(streams)
@@ -55,11 +99,6 @@ func HandleXaddCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) 
     response := fmt.Sprintf("$%d\r\n%s\r\n", len(streamId), streamId)
     conn.Write([]byte(response))
 }
-
-
-
-
-
 
 func HandleTypeCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
 	if len(args) != 2 {
