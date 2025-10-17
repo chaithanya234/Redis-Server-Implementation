@@ -73,6 +73,9 @@ func handleConnection(conn net.Conn) {
                 
             case "TYPE":
                 HandleTypeCommand(conn, value.Array, storage)
+                
+            case "XADD":
+                HandleXaddCommand(conn, value.Array, storage)
 
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
