@@ -76,7 +76,10 @@ func handleConnection(conn net.Conn) {
                 
             case "XADD":
                 HandleXaddCommand(conn, value.Array, storage)
-
+                
+            case "XRANGE":
+                HandleXrangeCommand(conn, value.Array, storage)
+                
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
             }
