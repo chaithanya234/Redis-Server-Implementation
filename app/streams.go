@@ -1,13 +1,14 @@
 package main
 
 import (
-    "net"
-    "container/list"
-    "fmt"
-    "strconv"
-    "strings"
-    "time"
-    "github.com/codecrafters-io/redis-starter-go/app/resp"
+	"container/list"
+	"fmt"
+	"net"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/codecrafters-io/redis-starter-go/app/resp"
 )
 
 type StreamEntry struct {
@@ -263,6 +264,71 @@ func HandleXrangeCommand(conn net.Conn, args []resp.Value, storage *resp.Storage
 
     conn.Write([]byte(response))
 }
+
+func HandleXreadCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
+    if len(args) < 4 {
+        conn.Write([]byte("-ERR wrong number of arguments for 'xread' command\r\n"))
+        return
+    }
+
+    checkStreams := args[1].Bulk
+    if strings.ToUpper(checkStreams) != "STREAMS" {
+        conn.Write([]byte("-ERR syntax error\r\n"))
+        return
+    }
+
+    key := args[2].Bulk
+    startId := args[3].Bulk
+
+    item, exists := storage.Data[key]
+    if !exists {
+        conn.Write([]byte("*0\r\n"))  
+        return
+    }
+
+    stream, ok := item.Value.(*Stream)
+    if !ok || stream.Entries == nil {
+        conn.Write([]byte("*0\r\n"))
+        return
+    }
+
+    startMillis, startSeq := parseID(startId)
+
+    var matchingEntries []*StreamEntry
+    for e := stream.Entries.Front(); e != nil; e = e.Next() {
+        entry := e.Value.(*StreamEntry)
+        entryMillis, entrySeq := parseID(entry.ID)
+
+        if entryMillis > startMillis || (entryMillis == startMillis && entrySeq > startSeq) {
+            matchingEntries = append(matchingEntries, entry)
+        }
+    }
+
+    if len(matchingEntries) == 0 {
+        conn.Write([]byte("*0\r\n"))
+        return
+    }
+
+    // XREAD returns array of streams: [[stream_key, [entries]]]
+    response := "*1\r\n"                                                    // 1 stream
+    response += "*2\r\n"                                                    // Stream has 2 elements: key + entries
+    response += fmt.Sprintf("$%d\r\n%s\r\n", len(key), key)                // Stream key
+    response += fmt.Sprintf("*%d\r\n", len(matchingEntries))               // Array of entries
+    
+    for _, entry := range matchingEntries {
+        fieldCount := len(entry.Fields) * 2
+        response += "*2\r\n"                                                // Entry has 2 elements: ID + fields
+        response += fmt.Sprintf("$%d\r\n%s\r\n", len(entry.ID), entry.ID)  // Entry ID
+        response += fmt.Sprintf("*%d\r\n", fieldCount)                     // Fields array
+        
+        for field, value := range entry.Fields {
+            response += fmt.Sprintf("$%d\r\n%s\r\n", len(field), field)    // Field name
+            response += fmt.Sprintf("$%d\r\n%s\r\n", len(value), value)    // Field value
+        }
+    }
+    conn.Write([]byte(response))
+}
+
 
 func parseID(id string) (int64, int64) {
     parts := strings.Split(id, "-")
