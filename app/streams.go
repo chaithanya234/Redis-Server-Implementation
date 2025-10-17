@@ -219,8 +219,24 @@ func HandleXrangeCommand(conn net.Conn, args []resp.Value, storage *resp.Storage
         return
     }
 
-    startMillis, startSeq := parseID(startId)
-    endMillis, endSeq := parseID(endId)
+    var startMillis, startSeq, endMillis, endSeq int64
+
+    // Handle special start ID "-" (minimum)
+    if startId == "-" {
+        startMillis = 0
+        startSeq = 0
+    } else {
+        startMillis, startSeq = parseID(startId)
+    }
+
+    // Handle special end ID "+" (maximum)  
+    if endId == "+" {
+        endMillis = 9223372036854775807  
+        endSeq = 9223372036854775807
+    } else {
+        endMillis, endSeq = parseID(endId)
+    }
+
 
     var matchingEntries []*StreamEntry
     for e := stream.Entries.Front(); e != nil; e = e.Next() {
