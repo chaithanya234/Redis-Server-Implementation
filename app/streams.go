@@ -263,7 +263,6 @@ func HandleXrangeCommand(conn net.Conn, args []resp.Value, storage *resp.Storage
 
     var startMillis, startSeq, endMillis, endSeq int64
 
-    // Handle special start ID "-" (minimum)
     if startId == "-" {
         startMillis = 0
         startSeq = 0
@@ -271,7 +270,6 @@ func HandleXrangeCommand(conn net.Conn, args []resp.Value, storage *resp.Storage
         startMillis, startSeq = parseID(startId)
     }
 
-    // Handle special end ID "+" (maximum)  
     if endId == "+" {
         endMillis = 9223372036854775807  
         endSeq = 9223372036854775807
@@ -414,10 +412,8 @@ func HandleXreadBlock(conn net.Conn, args []resp.Value, storage *resp.Storage) {
     }
     blockedReadersMutex.Unlock()
 
-    timeout := time.After(time.Duration(timeoutMs) * time.Millisecond)
-
-    select {
-    case <-notifyChan:
+    if timeoutMs == 0 {
+        <-notifyChan
         var newResultStreams []StreamResult
         for i := 0; i < numStreams; i++ {
             key := keys[i].Bulk
@@ -437,9 +433,34 @@ func HandleXreadBlock(conn net.Conn, args []resp.Value, storage *resp.Storage) {
         } else {
             conn.Write([]byte("*-1\r\n"))
         }
+    } else {
+        timeout := time.After(time.Duration(timeoutMs) * time.Millisecond)
 
-    case <-timeout:
-        conn.Write([]byte("*-1\r\n"))
+        select {
+        case <-notifyChan:
+            var newResultStreams []StreamResult
+            for i := 0; i < numStreams; i++ {
+                key := keys[i].Bulk
+                startId := ids[i].Bulk
+                
+                entries := getEntriesAfterID(key, startId, storage)
+                if len(entries) > 0 {
+                    newResultStreams = append(newResultStreams, StreamResult{
+                        Key:     key,
+                        Entries: entries,
+                    })
+                }
+            }
+            
+            if len(newResultStreams) > 0 {
+                sendXreadResponse(conn, newResultStreams)
+            } else {
+                conn.Write([]byte("*-1\r\n"))
+            }
+
+        case <-timeout:
+            conn.Write([]byte("*-1\r\n"))
+        }
     }
 
     blockedReadersMutex.Lock()
