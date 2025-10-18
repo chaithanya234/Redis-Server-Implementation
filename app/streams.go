@@ -386,12 +386,14 @@ func HandleXreadBlock(conn net.Conn, args []resp.Value, storage *resp.Storage) {
         key := keys[i].Bulk
         startId := ids[i].Bulk
         
-        entries := getEntriesAfterID(key, startId, storage)
-        if len(entries) > 0 {
-            resultStreams = append(resultStreams, StreamResult{
-                Key:     key,
-                Entries: entries,
-            })
+        if startId != "$" {
+            entries := getEntriesAfterID(key, startId, storage)
+            if len(entries) > 0 {
+                resultStreams = append(resultStreams, StreamResult{
+                    Key:     key,
+                    Entries: entries,
+                })
+            }
         }
     }
 
@@ -419,7 +421,16 @@ func HandleXreadBlock(conn net.Conn, args []resp.Value, storage *resp.Storage) {
             key := keys[i].Bulk
             startId := ids[i].Bulk
             
-            entries := getEntriesAfterID(key, startId, storage)
+            var entries []*StreamEntry
+            if startId == "$" {
+                entries = getEntriesAfterID(key, "0-0", storage)
+                if len(entries) > 0 {
+                    entries = entries[len(entries)-1:]
+                }
+            } else {
+                entries = getEntriesAfterID(key, startId, storage)
+            }
+            
             if len(entries) > 0 {
                 newResultStreams = append(newResultStreams, StreamResult{
                     Key:     key,
@@ -443,7 +454,16 @@ func HandleXreadBlock(conn net.Conn, args []resp.Value, storage *resp.Storage) {
                 key := keys[i].Bulk
                 startId := ids[i].Bulk
                 
-                entries := getEntriesAfterID(key, startId, storage)
+                var entries []*StreamEntry
+                if startId == "$" {
+                    entries = getEntriesAfterID(key, "0-0", storage)
+                    if len(entries) > 0 {
+                        entries = entries[len(entries)-1:]
+                    }
+                } else {
+                    entries = getEntriesAfterID(key, startId, storage)
+                }
+                
                 if len(entries) > 0 {
                     newResultStreams = append(newResultStreams, StreamResult{
                         Key:     key,
