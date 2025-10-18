@@ -1,14 +1,15 @@
 package main
 
 import (
-	"container/list"
-	"fmt"
-	"net"
-	"strconv"
-	"strings"
-	"time"
+    "container/list"
+    "fmt"
+    "net"
+    "strconv"
+    "strings"
+    "sync"
+    "time"
 
-	"github.com/codecrafters-io/redis-starter-go/app/resp"
+    "github.com/codecrafters-io/redis-starter-go/app/resp"
 )
 
 type StreamEntry struct {
@@ -35,6 +36,8 @@ type VectorSet struct {
 var PrevMilliSec int64 = -1
 var PrevSeqNum int64 = -1
 var StreamIdMap = make(map[int64]int64)
+var blockedReaders = make(map[string][]chan *StreamEntry)
+var blockedReadersMutex sync.RWMutex
 
 func (s *Stream) addEntry(entryID string, streams []resp.Value) {
     if s.Entries == nil {
@@ -165,6 +168,23 @@ func handleStreamId(streamId string, conn net.Conn) (string, bool) {
     return streamId, true
 }
 
+func notifyBlockedReaders(key string, entry *StreamEntry) {
+    blockedReadersMutex.RLock()
+    readers, exists := blockedReaders[key]
+    blockedReadersMutex.RUnlock()
+    
+    if !exists {
+        return
+    }
+
+    for _, reader := range readers {
+        select {
+        case reader <- entry:
+        default:
+        }
+    }
+}
+
 func HandleXaddCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
     if len(args) < 5 {  
         conn.Write([]byte("-ERR wrong number of arguments for 'xadd' command\r\n"))
@@ -198,6 +218,22 @@ func HandleXaddCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) 
     storage.Data[key] = &resp.StorageItem{
         Value: stream,
     }
+    
+    fields := make(map[string]string)
+    for i := 0; i < len(streams)-1; i += 2 {
+        if i+1 < len(streams) {
+            fieldKey := streams[i].Bulk
+            value := streams[i+1].Bulk
+            fields[fieldKey] = value
+        }
+    }
+    
+    entry := &StreamEntry{
+        ID:     actualID,
+        Fields: fields,
+    }
+    
+    notifyBlockedReaders(key, entry)
     
     response := fmt.Sprintf("$%d\r\n%s\r\n", len(actualID), actualID)
     conn.Write([]byte(response))
@@ -243,7 +279,6 @@ func HandleXrangeCommand(conn net.Conn, args []resp.Value, storage *resp.Storage
         endMillis, endSeq = parseID(endId)
     }
 
-
     var matchingEntries []*StreamEntry
     for e := stream.Entries.Front(); e != nil; e = e.Next() {
         entry := e.Value.(*StreamEntry)
@@ -270,9 +305,168 @@ func HandleXrangeCommand(conn net.Conn, args []resp.Value, storage *resp.Storage
     conn.Write([]byte(response))
 }
 
+func getEntriesAfterID(key, startId string, storage *resp.Storage) []*StreamEntry {
+    item, exists := storage.Data[key]
+    if !exists {
+        return nil
+    }
+
+    stream, ok := item.Value.(*Stream)
+    if !ok || stream.Entries == nil {
+        return nil
+    }
+
+    startMillis, startSeq := parseID(startId)
+    var matchingEntries []*StreamEntry
+    
+    for e := stream.Entries.Front(); e != nil; e = e.Next() {
+        entry := e.Value.(*StreamEntry)
+        entryMillis, entrySeq := parseID(entry.ID)
+
+        if entryMillis > startMillis || (entryMillis == startMillis && entrySeq > startSeq) {
+            matchingEntries = append(matchingEntries, entry)
+        }
+    }
+
+    return matchingEntries
+}
+
+func sendXreadResponse(conn net.Conn, resultStreams []StreamResult) {
+    response := fmt.Sprintf("*%d\r\n", len(resultStreams))
+    
+    for _, streamResult := range resultStreams {
+        response += "*2\r\n"
+        response += fmt.Sprintf("$%d\r\n%s\r\n", len(streamResult.Key), streamResult.Key)
+        response += fmt.Sprintf("*%d\r\n", len(streamResult.Entries))
+        
+        for _, entry := range streamResult.Entries {
+            fieldCount := len(entry.Fields) * 2
+            response += "*2\r\n"
+            response += fmt.Sprintf("$%d\r\n%s\r\n", len(entry.ID), entry.ID)
+            response += fmt.Sprintf("*%d\r\n", fieldCount)
+            
+            for field, value := range entry.Fields {
+                response += fmt.Sprintf("$%d\r\n%s\r\n", len(field), field)
+                response += fmt.Sprintf("$%d\r\n%s\r\n", len(value), value)
+            }
+        }
+    }
+    
+    conn.Write([]byte(response))
+}
+
+func HandleXreadBlock(conn net.Conn, args []resp.Value, storage *resp.Storage) {
+    if len(args) < 6 {
+        conn.Write([]byte("-ERR wrong number of arguments for 'xread' command\r\n"))
+        return
+    }
+
+    timeoutStr := args[2].Bulk
+    timeoutMs, err := strconv.ParseInt(timeoutStr, 10, 64)
+    if err != nil {
+        conn.Write([]byte("-ERR invalid timeout value\r\n"))
+        return
+    }
+
+    if strings.ToUpper(args[3].Bulk) != "STREAMS" {
+        conn.Write([]byte("-ERR syntax error\r\n"))
+        return
+    }
+
+    streams := args[4:]
+    if len(streams)%2 != 0 {
+        conn.Write([]byte("-ERR syntax error\r\n"))
+        return
+    }
+
+    numStreams := len(streams) / 2
+    keys := streams[:numStreams]
+    ids := streams[numStreams:]
+
+    var resultStreams []StreamResult
+    for i := 0; i < numStreams; i++ {
+        key := keys[i].Bulk
+        startId := ids[i].Bulk
+        
+        entries := getEntriesAfterID(key, startId, storage)
+        if len(entries) > 0 {
+            resultStreams = append(resultStreams, StreamResult{
+                Key:     key,
+                Entries: entries,
+            })
+        }
+    }
+
+    if len(resultStreams) > 0 {
+        sendXreadResponse(conn, resultStreams)
+        return
+    }
+
+    notifyChan := make(chan *StreamEntry, 1)
+    
+    blockedReadersMutex.Lock()
+    for i := 0; i < numStreams; i++ {
+        key := keys[i].Bulk
+        if blockedReaders[key] == nil {
+            blockedReaders[key] = make([]chan *StreamEntry, 0)
+        }
+        blockedReaders[key] = append(blockedReaders[key], notifyChan)
+    }
+    blockedReadersMutex.Unlock()
+
+    timeout := time.After(time.Duration(timeoutMs) * time.Millisecond)
+
+    select {
+    case <-notifyChan:
+        var newResultStreams []StreamResult
+        for i := 0; i < numStreams; i++ {
+            key := keys[i].Bulk
+            startId := ids[i].Bulk
+            
+            entries := getEntriesAfterID(key, startId, storage)
+            if len(entries) > 0 {
+                newResultStreams = append(newResultStreams, StreamResult{
+                    Key:     key,
+                    Entries: entries,
+                })
+            }
+        }
+        
+        if len(newResultStreams) > 0 {
+            sendXreadResponse(conn, newResultStreams)
+        } else {
+            conn.Write([]byte("*-1\r\n"))
+        }
+
+    case <-timeout:
+        conn.Write([]byte("*-1\r\n"))
+    }
+
+    blockedReadersMutex.Lock()
+    for i := 0; i < numStreams; i++ {
+        key := keys[i].Bulk
+        readers := blockedReaders[key]
+        for j, reader := range readers {
+            if reader == notifyChan {
+                blockedReaders[key] = append(readers[:j], readers[j+1:]...)
+                break
+            }
+        }
+        if len(blockedReaders[key]) == 0 {
+            delete(blockedReaders, key)
+        }
+    }
+    blockedReadersMutex.Unlock()
+}
+
 func HandleXreadCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
     if len(args) < 4 {
         conn.Write([]byte("-ERR wrong number of arguments for 'xread' command\r\n"))
+        return
+    }
+
+    if len(args) > 2 && strings.ToUpper(args[1].Bulk) == "BLOCK" {
+        HandleXreadBlock(conn, args, storage)
         return
     }
 
@@ -290,8 +484,8 @@ func HandleXreadCommand(conn net.Conn, args []resp.Value, storage *resp.Storage)
     }
 
     numStreams := len(streams) / 2
-    keys := streams[:numStreams]        // keys
-    ids := streams[numStreams:]         // corresponding IDs
+    keys := streams[:numStreams]        
+    ids := streams[numStreams:]         
 
     var resultStreams []StreamResult
 
@@ -352,7 +546,6 @@ func HandleXreadCommand(conn net.Conn, args []resp.Value, storage *resp.Storage)
     conn.Write([]byte(response))
 }
 
-
 func parseID(id string) (int64, int64) {
     parts := strings.Split(id, "-")
     if len(parts) == 1 {
@@ -380,7 +573,6 @@ func isInRange(entryMillis, entrySeq, startMillis, startSeq, endMillis, endSeq i
     
     return true
 }
-
 
 func HandleTypeCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
     if len(args) != 2 {
