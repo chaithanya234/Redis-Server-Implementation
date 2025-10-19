@@ -9,11 +9,30 @@ type StorageItem struct {
     Value     interface{}
     ExpiresAt time.Time
 }
-
 type Storage struct {
-    Data map[string]*StorageItem
-    mu   sync.RWMutex
+    Data          map[string]*StorageItem
+    mu           sync.RWMutex
+    InTransaction bool  
 }
+
+func (s *Storage) StartTransaction() {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    s.InTransaction = true
+}
+
+func (s *Storage) EndTransaction() {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    s.InTransaction = false
+}
+
+func (s *Storage) IsInTransaction() bool {
+    s.mu.RLock()
+    defer s.mu.RUnlock()
+    return s.InTransaction
+}
+
 
 func NewStorage() *Storage {
     return &Storage{

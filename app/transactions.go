@@ -8,13 +8,16 @@ import (
 	"github.com/codecrafters-io/redis-starter-go/app/resp"
 )
 
-var inTransaction = false
-
 func HandleIncrCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
     if len(args) < 2 {  
         conn.Write([]byte("-ERR wrong number of arguments for 'incr' command\r\n"))
         return
     }
+
+	if storage.IsInTransaction() == true {
+		conn.Write([]byte("+QUEUED\r\n"))
+		return
+	}
 
     key := args[1].Bulk
     
@@ -46,19 +49,19 @@ func HandleIncrCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) 
 }
 
 func HandleMultiCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
-	inTransaction = true
+	storage.StartTransaction()
 	response := "+OK\r\n";
 	conn.Write([]byte(response))
 }
 
 func HandleExecCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
-	if !inTransaction {
+	if storage.IsInTransaction() == false {
 		response := "-ERR EXEC without MULTI\r\n";
 		conn.Write([]byte(response))
 		return
 	}
 
-	inTransaction = false
+	storage.EndTransaction()
 
 	response := "*0\r\n"
     conn.Write([]byte(response))
