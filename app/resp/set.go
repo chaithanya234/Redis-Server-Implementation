@@ -8,10 +8,17 @@ import (
 )
 
 func HandleSetCommand(conn net.Conn, args []Value, storage *Storage) {
-	if check := storage.IsInTransaction(); check {
-		conn.Write([]byte("+QUEUED\r\n"))
-		return
-	}
+	if IsInTransaction(conn) {
+        state := getConnectionState(conn)
+        state.CommandQueue = append(state.CommandQueue, QueuedCommand{
+            Command: "SET",
+            Args:    args,
+            Storage: storage,
+            Conn:    conn,
+        })
+        conn.Write([]byte("+QUEUED\r\n"))
+        return
+    }
     if len(args) == 3 {
         key := args[1].Bulk
 		value := args[2].Bulk

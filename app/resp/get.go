@@ -11,15 +11,26 @@ func HandleGetCommand(conn net.Conn, args []Value, storage *Storage) {
         return
     }
 
+    if IsInTransaction(conn) {
+        state := getConnectionState(conn)  
+        state.CommandQueue = append(state.CommandQueue, QueuedCommand{  
+            Command: "GET",
+            Args:    args,
+            Storage: storage,
+            Conn:    conn,
+        })
+        conn.Write([]byte("+QUEUED\r\n"))
+        return
+    }
+
     key := args[1].Bulk
     value, exists := storage.Get(key)
 
     if !exists {
-        conn.Write([]byte("$-1\r\n")) // NULL bulk string
+        conn.Write([]byte("$-1\r\n")) 
         return
     }
 
-    // Convert interface{} to string safely
     var valueStr string
     switch v := value.(type) {
     case string:

@@ -12,25 +12,6 @@ type StorageItem struct {
 type Storage struct {
     Data          map[string]*StorageItem
     mu           sync.RWMutex
-    InTransaction bool  
-}
-
-func (s *Storage) StartTransaction() {
-    s.mu.Lock()
-    defer s.mu.Unlock()
-    s.InTransaction = true
-}
-
-func (s *Storage) EndTransaction() {
-    s.mu.Lock()
-    defer s.mu.Unlock()
-    s.InTransaction = false
-}
-
-func (s *Storage) IsInTransaction() bool {
-    s.mu.RLock()
-    defer s.mu.RUnlock()
-    return s.InTransaction
 }
 
 
@@ -71,9 +52,8 @@ func (s *Storage) Get(key string) (interface{}, bool) {
         return "", false
     }
     
-    // Check if expired (skip check if ExpiresAt is zero)
     if !item.ExpiresAt.IsZero() && time.Now().After(item.ExpiresAt) {
-        delete(s.Data, key) // Remove expired key
+        delete(s.Data, key) 
         return "", false
     }
     
