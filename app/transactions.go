@@ -45,3 +45,8 @@ func HandleMultiCommand(conn net.Conn, args []resp.Value, storage *resp.Storage)
 	response := "+OK\r\n";
 	conn.Write([]byte(response))
 }
+
+func HandleExecCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
+	response := "-ERR EXEC without MULTI\r\n";
+	conn.Write([]byte(response))
+}
