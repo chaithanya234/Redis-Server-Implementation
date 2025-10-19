@@ -82,6 +82,9 @@ func handleConnection(conn net.Conn) {
                 
             case "XREAD":
                 HandleXreadCommand(conn, value.Array, storage)
+                
+            case "INCR":
+                HandleIncrCommand(conn, value.Array, storage)
 
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
