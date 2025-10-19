@@ -146,3 +146,13 @@ func HandleExecCommand(conn net.Conn, args []Value, storage *Storage) {
     EndTransaction(conn)
 }
 
+func HandleDiscardCommand(conn net.Conn, args []Value, storage *Storage) {
+    if !IsInTransaction(conn) {
+        conn.Write([]byte("-ERR DISCARD without MULTI\r\n"))
+        return
+    }
+    response := "+OK\r\n"
+    conn.Write([]byte(response))
+    EndTransaction(conn)
+}
+

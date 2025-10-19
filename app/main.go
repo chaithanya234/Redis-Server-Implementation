@@ -91,6 +91,9 @@ func handleConnection(conn net.Conn) {
 
             case "EXEC":
                 resp.HandleExecCommand(conn, value.Array, storage)
+                
+            case "DISCARD":
+                resp.HandleDiscardCommand(conn, value.Array, storage)
 
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
