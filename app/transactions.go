@@ -1,10 +1,14 @@
 package main
+
 import (
-    "github.com/codecrafters-io/redis-starter-go/app/resp"
-    "net"
-    "fmt"
-    "strconv" 
+	"fmt"
+	"net"
+	"strconv"
+
+	"github.com/codecrafters-io/redis-starter-go/app/resp"
 )
+
+var inTransaction = false
 
 func HandleIncrCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
     if len(args) < 2 {  
@@ -42,11 +46,20 @@ func HandleIncrCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) 
 }
 
 func HandleMultiCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
+	inTransaction = true
 	response := "+OK\r\n";
 	conn.Write([]byte(response))
 }
 
 func HandleExecCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
-	response := "-ERR EXEC without MULTI\r\n";
-	conn.Write([]byte(response))
+	if !inTransaction {
+		response := "-ERR EXEC without MULTI\r\n";
+		conn.Write([]byte(response))
+		return
+	}
+
+	inTransaction = false
+
+	response := "*0\r\n"
+    conn.Write([]byte(response))
 }
