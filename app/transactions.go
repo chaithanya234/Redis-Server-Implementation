@@ -40,3 +40,8 @@ func HandleIncrCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) 
     response := fmt.Sprintf(":%d\r\n", newValue)
     conn.Write([]byte(response))
 }
+
+func HandleMultiCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
+	response := "+OK\r\n";
+	conn.Write([]byte(response))
+}
