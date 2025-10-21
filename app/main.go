@@ -6,6 +6,7 @@ import (
     "net"
     "os"
     "strings"
+    "flag"
     "container/list"
     "github.com/codecrafters-io/redis-starter-go/app/resp"
 )
@@ -108,7 +109,11 @@ func main() {
     storage = resp.NewStorage()
     lists = make(map[string]*list.List)
     
-    l, err := net.Listen("tcp", "0.0.0.0:6379")
+    port := flag.Int("port", 6379, "port number to listen on")
+    flag.Parse()
+    
+    address := fmt.Sprintf("0.0.0.0:%d", *port)
+    l, err := net.Listen("tcp", address)
     if err != nil {
         fmt.Println("Failed to bind to port 6379")
         os.Exit(1)
