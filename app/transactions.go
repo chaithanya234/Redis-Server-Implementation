@@ -12,7 +12,12 @@ func HandleInfoReplicationCommand(conn net.Conn, args []resp.Value, storage *res
 		conn.Write([]byte("-ERR unsupported INFO sections\r\n"))
 	}
 
-	str := "role:master\r\n"
+	role := "master"
+    if replicaof != "" {
+        role = "slave"
+    }
+
+	str := fmt.Sprintf("role:%s\r\n", role)
 	response := fmt.Sprintf("$%d\r\n%s\r\n", len(str), str)
     conn.Write([]byte(response))
 }
