@@ -51,6 +51,11 @@ func handleConnection(conn net.Conn) {
                 
             case "SET":
                 resp.HandleSetCommand(conn, value.Array, storage)
+                PropagateToReplica(value.Array)
+
+            case "DEL":
+                resp.HandleDelCommand(conn, value.Array, storage)
+                PropagateToReplica(value.Array)
                 
             case "GET":
                 resp.HandleGetCommand(conn, value.Array, storage)
@@ -119,7 +124,10 @@ func main() {
     storage = resp.NewStorage()
     lists = make(map[string]*list.List)
 
-    ReplInfo = &ReplicationInfo{}
+    ReplInfo = &ReplicationInfo{
+        MasterReplId:    "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb",
+        MasterReplOffset: 0,
+    }
     
     port := flag.Int("port", 6379, "port number to listen on")
     flag.StringVar(&ReplInfo.ReplicaOf, "replicaof", "", "replicaof master host and port")

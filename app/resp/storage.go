@@ -44,26 +44,39 @@ func (s *Storage) SetWithExpiration(key, value string, duration time.Duration) {
 }
 
 func (s *Storage) Get(key string) (interface{}, bool) {
-    s.mu.Lock()
-    defer s.mu.Unlock()
-    
+    s.mu.RLock()
     item, exists := s.Data[key]
     if !exists {
+        s.mu.RUnlock()
         return "", false
     }
     
     if !item.ExpiresAt.IsZero() && time.Now().After(item.ExpiresAt) {
-        delete(s.Data, key) 
+        s.mu.RUnlock()         
+        s.mu.Lock()
+        delete(s.Data, key)
+        s.mu.Unlock()
         return "", false
     }
-    
-    return item.Value, true
+    val := item.Value
+    s.mu.RUnlock()
+    return val, true
 }
 
 func (s *Storage) Unset(key string) bool {
     s.mu.Lock()
     defer s.mu.Unlock()
     
+    _, exists := s.Data[key]
+    if exists {
+        delete(s.Data, key)
+    }
+    return exists
+}
+
+func (s *Storage) Delete(key string) bool {
+    s.mu.Lock()
+    defer s.mu.Unlock()
     _, exists := s.Data[key]
     if exists {
         delete(s.Data, key)

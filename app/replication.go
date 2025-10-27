@@ -16,6 +16,7 @@ type ReplicationInfo struct {
 }
 
 var ReplInfo *ReplicationInfo
+var ReplicaConn net.Conn
 
 func HandleInfoReplicationCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
 	if len(args) != 2 || strings.ToLower(args[1].Bulk) != "replication" {
@@ -27,10 +28,7 @@ func HandleInfoReplicationCommand(conn net.Conn, args []resp.Value, storage *res
         role = "slave"
     }
 
-	replId := "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb"
-    replOffset := 0
-
-    info := fmt.Sprintf("role:%s\r\nmaster_replid:%s\r\nmaster_repl_offset:%d\r\n", role, replId, replOffset)
+    info := fmt.Sprintf("role:%s\r\nmaster_replid:%s\r\nmaster_repl_offset:%d\r\n", role, ReplInfo.MasterReplId, ReplInfo.MasterReplOffset)
     response := fmt.Sprintf("$%d\r\n%s\r\n", len(info), info)
     conn.Write([]byte(response))
 }
@@ -75,18 +73,32 @@ func HandleReplConfCommand(conn net.Conn, args []resp.Value, storage *resp.Stora
 }
 
 func HandlePsyncCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
-    replId := "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb"
-    response := fmt.Sprintf("+FULLRESYNC %s 0\r\n", replId)
+    response := fmt.Sprintf("+FULLRESYNC %s 0\r\n", ReplInfo.MasterReplId)
     conn.Write([]byte(response))
 
     fileBytes := getEmptyRdbFileBytes()
     header := fmt.Sprintf("$%d\r\n", len(fileBytes))
     conn.Write([]byte(header))
     conn.Write(fileBytes)
+
+    ReplicaConn = conn
 }
 
 func getEmptyRdbFileBytes() []byte {
     data := "UkVESVMwMDEx+glyZWRpcy12ZXIFNy4yLjD6CnJlZGlzLWJpdHPAQPoFY3RpbWXCbQi8ZfoIdXNlZC1tZW3CsMQQAPoIYW9mLWJhc2XAAP/wbjv+wP9aog=="
     decoded, _ := base64.StdEncoding.DecodeString(data)
     return decoded
+}
+
+func PropagateToReplica(cmd []resp.Value) {
+    if ReplicaConn == nil {
+        return 
+    }
+    var b strings.Builder
+    b.WriteString(fmt.Sprintf("*%d\r\n", len(cmd)))
+    for _, val := range cmd {
+        s := val.Bulk
+        b.WriteString(fmt.Sprintf("$%d\r\n%s\r\n", len(s), s))
+    }
+    ReplicaConn.Write([]byte(b.String()))
 }
