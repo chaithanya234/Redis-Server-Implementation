@@ -17,8 +17,6 @@ var _ = os.Exit
 // Global storage instance
 var storage *resp.Storage
 
-var replicaof string
-
 var lists map[string]*list.List
 
 
@@ -113,9 +111,11 @@ func main() {
     
     storage = resp.NewStorage()
     lists = make(map[string]*list.List)
+
+    ReplInfo = &ReplicationInfo{}
     
     port := flag.Int("port", 6379, "port number to listen on")
-    flag.StringVar(&replicaof, "replicaof", "", "replicaof master host and port")
+    flag.StringVar(&ReplInfo.ReplicaOf, "replicaof", "", "replicaof master host and port")
     flag.Parse()
     
     address := fmt.Sprintf("0.0.0.0:%d", *port)
