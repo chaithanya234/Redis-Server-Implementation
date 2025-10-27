@@ -67,7 +67,19 @@ func HandleHandShake() {
 func HandleReplConfCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
 	if len(args) != 3 {
 		conn.Write([]byte("-ERR unsupported REPLCONF sections\r\n"))	
+		return
 	}
 
 	conn.Write([]byte("+OK\r\n"))
+}
+
+func HandlePsyncCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
+	if len(args) != 3 {
+		conn.Write([]byte("-ERR unsupported PSYNC sections\r\n"))	
+		return
+	}
+
+	replId := "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb" 
+	response := fmt.Sprintf("+FULLRESYNC %s 0\r\n", replId)
+    conn.Write([]byte(response))
 }

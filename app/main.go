@@ -102,6 +102,9 @@ func handleConnection(conn net.Conn) {
 
             case "REPLCONF":
                 HandleReplConfCommand(conn, value.Array, storage)
+                
+            case "PSYNC":
+                HandlePsyncCommand(conn, value.Array, storage)
 
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
