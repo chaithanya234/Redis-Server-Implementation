@@ -5,6 +5,7 @@ import (
 	"net"
 	"fmt"
 	"bufio"
+    "encoding/base64"
 	"github.com/codecrafters-io/redis-starter-go/app/resp"
 )
 
@@ -74,12 +75,18 @@ func HandleReplConfCommand(conn net.Conn, args []resp.Value, storage *resp.Stora
 }
 
 func HandlePsyncCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
-	if len(args) != 3 {
-		conn.Write([]byte("-ERR unsupported PSYNC sections\r\n"))	
-		return
-	}
-
-	replId := "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb" 
-	response := fmt.Sprintf("+FULLRESYNC %s 0\r\n", replId)
+    replId := "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb"
+    response := fmt.Sprintf("+FULLRESYNC %s 0\r\n", replId)
     conn.Write([]byte(response))
+
+    fileBytes := getEmptyRdbFileBytes()
+    header := fmt.Sprintf("$%d\r\n", len(fileBytes))
+    conn.Write([]byte(header))
+    conn.Write(fileBytes)
+}
+
+func getEmptyRdbFileBytes() []byte {
+    data := "UkVESVMwMDEx+glyZWRpcy12ZXIFNy4yLjD6CnJlZGlzLWJpdHPAQPoFY3RpbWXCbQi8ZfoIdXNlZC1tZW3CsMQQAPoIYW9mLWJhc2XAAP/wbjv+wP9aog=="
+    decoded, _ := base64.StdEncoding.DecodeString(data)
+    return decoded
 }
