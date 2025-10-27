@@ -8,7 +8,6 @@ import (
 	"net"
 	"os"
 	"strings"
-
 	"github.com/codecrafters-io/redis-starter-go/app/resp"
 )
 
@@ -51,11 +50,11 @@ func handleConnection(conn net.Conn) {
                 
             case "SET":
                 resp.HandleSetCommand(conn, value.Array, storage)
-                PropagateToReplica(value.Array)
+                PropagateToReplicas(value.Array)
 
             case "DEL":
                 resp.HandleDelCommand(conn, value.Array, storage)
-                PropagateToReplica(value.Array)
+                PropagateToReplicas(value.Array)
                 
             case "GET":
                 resp.HandleGetCommand(conn, value.Array, storage)

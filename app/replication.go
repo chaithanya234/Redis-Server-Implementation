@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"bufio"
     "encoding/base64"
+    "sync"
 	"github.com/codecrafters-io/redis-starter-go/app/resp"
 )
 
@@ -16,7 +17,29 @@ type ReplicationInfo struct {
 }
 
 var ReplInfo *ReplicationInfo
-var ReplicaConn net.Conn
+
+var (
+    replicaConnsMu sync.Mutex
+    replicaConns   []net.Conn
+)
+
+func AddReplicaConn(conn net.Conn) {
+    replicaConnsMu.Lock()
+    defer replicaConnsMu.Unlock()
+    replicaConns = append(replicaConns, conn)
+}
+
+func RemoveReplicaConn(conn net.Conn) {
+    replicaConnsMu.Lock()
+    defer replicaConnsMu.Unlock()
+    for i, c := range replicaConns {
+        if c == conn {
+            replicaConns = append(replicaConns[:i], replicaConns[i+1:]...)
+            c.Close()
+            break
+        }
+    }
+}
 
 func HandleInfoReplicationCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
 	if len(args) != 2 || strings.ToLower(args[1].Bulk) != "replication" {
@@ -81,7 +104,7 @@ func HandlePsyncCommand(conn net.Conn, args []resp.Value, storage *resp.Storage)
     conn.Write([]byte(header))
     conn.Write(fileBytes)
 
-    ReplicaConn = conn
+    AddReplicaConn(conn)
 }
 
 func getEmptyRdbFileBytes() []byte {
@@ -90,15 +113,16 @@ func getEmptyRdbFileBytes() []byte {
     return decoded
 }
 
-func PropagateToReplica(cmd []resp.Value) {
-    if ReplicaConn == nil {
-        return 
+func PropagateToReplicas(cmd []resp.Value) {
+    replicaConnsMu.Lock()
+    defer replicaConnsMu.Unlock()
+    for _, c := range replicaConns {
+        var b strings.Builder
+        b.WriteString(fmt.Sprintf("*%d\r\n", len(cmd)))
+        for _, val := range cmd {
+            s := val.Bulk
+            b.WriteString(fmt.Sprintf("$%d\r\n%s\r\n", len(s), s))
+        }
+        c.Write([]byte(b.String()))
     }
-    var b strings.Builder
-    b.WriteString(fmt.Sprintf("*%d\r\n", len(cmd)))
-    for _, val := range cmd {
-        s := val.Bulk
-        b.WriteString(fmt.Sprintf("$%d\r\n%s\r\n", len(s), s))
-    }
-    ReplicaConn.Write([]byte(b.String()))
 }
