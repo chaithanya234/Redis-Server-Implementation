@@ -1,14 +1,15 @@
 package main
 
 import (
-    "bufio"
-    "fmt"
-    "net"
-    "os"
-    "strings"
-    "flag"
-    "container/list"
-    "github.com/codecrafters-io/redis-starter-go/app/resp"
+	"bufio"
+	"container/list"
+	"flag"
+	"fmt"
+	"net"
+	"os"
+	"strings"
+
+	"github.com/codecrafters-io/redis-starter-go/app/resp"
 )
 
 var _ = net.Listen
@@ -117,6 +118,21 @@ func main() {
     port := flag.Int("port", 6379, "port number to listen on")
     flag.StringVar(&ReplInfo.ReplicaOf, "replicaof", "", "replicaof master host and port")
     flag.Parse()
+
+    if ReplInfo.ReplicaOf != "" {
+        go func() {
+            parts := strings.Split(ReplInfo.ReplicaOf, " ")
+            if len(parts) == 2 {
+                host := parts[0]
+                hostPort := parts[1]
+                addr := fmt.Sprintf("%s:%s", host, hostPort)
+                conn, err := net.Dial("tcp", addr)
+                if err == nil {
+                    conn.Write([]byte("*1\r\n$4\r\nPING\r\n"))
+                }
+            }
+        }()
+    }
     
     address := fmt.Sprintf("0.0.0.0:%d", *port)
     l, err := net.Listen("tcp", address)
