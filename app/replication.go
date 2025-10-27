@@ -63,3 +63,11 @@ func HandleHandShake() {
         }()
     }
 }
+
+func HandleReplConfCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
+	if len(args) != 3 {
+		conn.Write([]byte("-ERR unsupported REPLCONF sections\r\n"))	
+	}
+
+	conn.Write([]byte("+OK\r\n"))
+}

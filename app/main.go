@@ -100,6 +100,9 @@ func handleConnection(conn net.Conn) {
             case "INFO": 
                 HandleInfoReplicationCommand(conn, value.Array, storage)
 
+            case "REPLCONF":
+                HandleReplConfCommand(conn, value.Array, storage)
+
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
             }
