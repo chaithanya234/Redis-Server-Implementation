@@ -119,30 +119,7 @@ func main() {
     flag.StringVar(&ReplInfo.ReplicaOf, "replicaof", "", "replicaof master host and port")
     flag.Parse()
 
-    if ReplInfo.ReplicaOf != "" {
-        go func() {
-            parts := strings.Split(ReplInfo.ReplicaOf, " ")
-            if len(parts) == 2 {
-                host, hostPort := parts[0], parts[1]
-                addr := fmt.Sprintf("%s:%s", host, hostPort)
-                conn, err := net.Dial("tcp", addr)
-                if err != nil {
-                    return
-                }
-                defer conn.Close()
-                reader := bufio.NewReader(conn)
-
-                conn.Write([]byte("*1\r\n$4\r\nPING\r\n"))
-                ok, _ := reader.ReadString('\n')
-                if ok != "+OK\r\n"{}
-                conn.Write([]byte("*3\r\n$8\r\nREPLCONF\r\n$14\r\nlistening-port\r\n$4\r\n6380\r\n"))
-                _, _ = reader.ReadString('\n')
-                
-                conn.Write([]byte("*3\r\n$8\r\nREPLCONF\r\n$4\r\ncapa\r\n$6\r\npsync2\r\n"))
-                _, _ = reader.ReadString('\n')
-            }
-        }()
-    }
+    HandleHandShake()
     
     address := fmt.Sprintf("0.0.0.0:%d", *port)
     l, err := net.Listen("tcp", address)
