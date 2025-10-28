@@ -98,6 +98,14 @@ func handleConnection(conn net.Conn) {
 
         if value.Typ == "array" && len(value.Array) > 0 {
             command := strings.ToUpper(value.Array[0].Bulk)
+            
+            if isClientSubscribed(conn) && !isCommandAllowedInSubscribedMode(command) {
+                errorMsg := fmt.Sprintf("-ERR Can't execute '%s': only (P|S)SUBSCRIBE / (P|S)UNSUBSCRIBE / PING / QUIT / RESET are allowed in this context\r\n", 
+                    strings.ToLower(command))
+                conn.Write([]byte(errorMsg))
+                continue
+            }
+            
             switch command {
             case "PING":
                 conn.Write([]byte("+PONG\r\n"))
@@ -168,10 +176,12 @@ func handleConnection(conn net.Conn) {
                 HandleWaitCommand(conn, value.Array, storage)
             case "SUBSCRIBE":
                 HandleSubscribeCommand(conn, value.Array)
-            case "PUBLISH":
-                HandlePublishCommand(conn, value.Array)
             case "UNSUBSCRIBE":
                 HandleUnsubscribeCommand(conn, value.Array)
+            case "PUBLISH":
+                HandlePublishCommand(conn, value.Array)
+            case "QUIT":
+                return
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
             }

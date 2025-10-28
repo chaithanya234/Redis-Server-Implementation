@@ -3,6 +3,7 @@ package main
 import (
     "fmt"
     "net"
+    "strings"
     "sync"
 
     "github.com/codecrafters-io/redis-starter-go/app/resp"
@@ -19,9 +20,9 @@ type ClientSubscriptions struct {
 }
 
 var (
-    pubSubManager      *PubSubManager
+    pubSubManager       *PubSubManager
     clientSubscriptions map[net.Conn]*ClientSubscriptions
-    clientSubsMu       sync.RWMutex
+    clientSubsMu        sync.RWMutex
 )
 
 func init() {
@@ -41,6 +42,18 @@ func getClientSubscriptions(conn net.Conn) *ClientSubscriptions {
         }
     }
     return clientSubscriptions[conn]
+}
+
+func isClientSubscribed(conn net.Conn) bool {
+    clientSubsMu.RLock()
+    defer clientSubsMu.RUnlock()
+    
+    if clientSubs, exists := clientSubscriptions[conn]; exists {
+        clientSubs.mu.RLock()
+        defer clientSubs.mu.RUnlock()
+        return len(clientSubs.channels) > 0
+    }
+    return false
 }
 
 func removeClientSubscriptions(conn net.Conn) {
@@ -68,6 +81,19 @@ func removeClientSubscriptions(conn net.Conn) {
         
         delete(clientSubscriptions, conn)
     }
+}
+
+func isCommandAllowedInSubscribedMode(command string) bool {
+    allowedCommands := map[string]bool{
+        "SUBSCRIBE":    true,
+        "UNSUBSCRIBE":  true,
+        "PSUBSCRIBE":   true,
+        "PUNSUBSCRIBE": true,
+        "PING":         true,
+        "QUIT":         true,
+        "RESET":        true,
+    }
+    return allowedCommands[strings.ToUpper(command)]
 }
 
 func HandleSubscribeCommand(conn net.Conn, args []resp.Value) {
