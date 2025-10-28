@@ -25,6 +25,7 @@ var (
     ReplInfo       *ReplicationInfo
     replicaConnsMu sync.Mutex
     replicaConns   []*ReplicaInfo
+    config         Config
 )
 
 type ReplicationInfo struct {
@@ -118,6 +119,8 @@ func handleConnection(conn net.Conn) {
                 ReplInfo.mu.Unlock()
             case "GET":
                 resp.HandleGetCommand(conn, value.Array, storage)
+            case "CONFIG":
+                HandleConfigCommand(conn, value.Array)
             case "RPUSH":
                 HandlePushCommand(conn, value.Array, lists, true)
             case "LPUSH":
@@ -237,6 +240,8 @@ func main() {
 
     port := flag.Int("port", 6379, "port number to listen on")
     flag.StringVar(&ReplInfo.ReplicaOf, "replicaof", "", "replicaof master host and port")
+    flag.StringVar(&config.Dir, "dir", "", "directory for RDB file")
+    flag.StringVar(&config.Dbfilename, "dbfilename", "", "RDB filename")
     flag.Parse()
 
     address := fmt.Sprintf("0.0.0.0:%d", *port)
