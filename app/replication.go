@@ -56,9 +56,6 @@ func HandleHandShake() {
 			conn.Write([]byte("*3\r\n$5\r\nPSYNC\r\n$1\r\n?\r\n$2\r\n-1\r\n"))
 			reader.ReadString('\n')
 
-			conn.Write([]byte("*3\r\n$8\r\nREPLCONF\r\n$3\r\nACK\r\n$1\r\n0\r\n"))
-			reader.ReadString('\n')
-
 			rdbLenLine, _ := reader.ReadString('\n')
 			var rdbLen int
 			fmt.Sscanf(rdbLenLine, "$%d", &rdbLen)
@@ -73,6 +70,14 @@ func HandleReplConfCommand(conn net.Conn, args []resp.Value, storage *resp.Stora
 	if len(args) != 3 {
 		conn.Write([]byte("-ERR unsupported REPLCONF sections\r\n"))
 		return
+	}
+	subCommand := strings.ToUpper(args[1].Bulk)
+	if subCommand == "GETSTACK" {
+		response := fmt.Sprintf("*3\r\n$8\r\nREPLCONF\r\n$3\r\nACK\r\n$%d\r\n%d\r\n", 
+            len(fmt.Sprintf("%d", ReplInfo.MasterReplOffset)), 
+            ReplInfo.MasterReplOffset)
+        conn.Write([]byte(response))
+        return
 	}
 	conn.Write([]byte("+OK\r\n"))
 }

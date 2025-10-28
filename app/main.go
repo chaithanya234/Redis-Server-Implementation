@@ -141,29 +141,68 @@ func handleConnection(conn net.Conn) {
 }
 
 func handleReplicaCommands(conn net.Conn) {
-	defer RemoveReplicaConn(conn)
-	respParser := resp.NewResp(bufio.NewReader(conn))
-	for {
-		value, err := respParser.Read()
-		if err != nil {
-			return
-		}
-		if value.Typ == "array" && len(value.Array) > 0 {
-			command := strings.ToUpper(value.Array[0].Bulk)
-			switch command {
-			case "SET":
-				resp.HandleSetCommand(nil, value.Array, storage)
-			case "DEL":
-				resp.HandleDelCommand(nil, value.Array, storage)
-			case "INCR":
-				resp.HandleIncrCommand(nil, value.Array, storage)
-			case "XADD":
-				HandleXaddCommand(nil, value.Array, storage)
-			default:
-			}
-		}
-	}
+    defer RemoveReplicaConn(conn)
+    reader := bufio.NewReader(conn)
+    
+    for {
+        respParser := resp.NewResp(reader)
+        value, err := respParser.Read()
+        if err != nil {
+            return
+        }
+        
+        cmdBytes := calculateRespBytes(value)
+        
+        if value.Typ == "array" && len(value.Array) > 0 {
+            command := strings.ToUpper(value.Array[0].Bulk)
+            
+            if command == "REPLCONF" && len(value.Array) > 1 && strings.ToUpper(value.Array[1].Bulk) == "GETACK" {
+                response := fmt.Sprintf("*3\r\n$8\r\nREPLCONF\r\n$3\r\nACK\r\n$%d\r\n%d\r\n", 
+                    len(fmt.Sprintf("%d", ReplInfo.MasterReplOffset)), 
+                    ReplInfo.MasterReplOffset)
+                conn.Write([]byte(response))
+                ReplInfo.MasterReplOffset += cmdBytes
+                continue
+            }
+            
+            switch command {
+            case "SET":
+                resp.HandleSetCommand(nil, value.Array, storage)
+            case "DEL":
+                resp.HandleDelCommand(nil, value.Array, storage)
+            case "INCR":
+                resp.HandleIncrCommand(nil, value.Array, storage)
+            case "XADD":
+                HandleXaddCommand(nil, value.Array, storage)
+            case "PING":
+                // no response
+            default:
+            }
+            
+            ReplInfo.MasterReplOffset += cmdBytes
+        }
+    }
 }
+
+func calculateRespBytes(value resp.Value) int {
+    if value.Typ != "array" {
+        return 0
+    }
+    
+    count := len(value.Array)
+    total := len(fmt.Sprintf("*%d\r\n", count))
+    
+    for _, item := range value.Array {
+        bulk := item.Bulk
+        // $<length>\r\n<data>\r\n
+        total += len(fmt.Sprintf("$%d\r\n", len(bulk)))
+        total += len(bulk)
+        total += 2 // \r\n
+    }
+    
+    return total
+}
+
 
 func main() {
 	fmt.Println("Logs from your program will appear here!")
