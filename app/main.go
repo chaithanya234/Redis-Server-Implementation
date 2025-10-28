@@ -219,6 +219,9 @@ func handleReplicaCommands(conn net.Conn) {
                     currentOffset)
                 conn.Write([]byte(response))
                 
+                ReplInfo.mu.Lock()
+                ReplInfo.ReplicaOffset += cmdBytes
+                ReplInfo.mu.Unlock()
                 continue
             }
             
@@ -236,7 +239,7 @@ func handleReplicaCommands(conn net.Conn) {
             default:
                 
             }
-
+            
             ReplInfo.mu.Lock()
             ReplInfo.ReplicaOffset += cmdBytes
             ReplInfo.mu.Unlock()
