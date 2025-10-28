@@ -43,32 +43,27 @@ func HandleHandShake() {
 			defer conn.Close()
 			reader := bufio.NewReader(conn)
 
-			// PING
 			conn.Write([]byte("*1\r\n$4\r\nPING\r\n"))
 			reader.ReadString('\n')
 
-			// REPLCONF listening-port
 			conn.Write([]byte("*3\r\n$8\r\nREPLCONF\r\n$14\r\nlistening-port\r\n$4\r\n6380\r\n"))
 			reader.ReadString('\n')
 
-			// REPLCONF capa
 			conn.Write([]byte("*3\r\n$8\r\nREPLCONF\r\n$4\r\ncapa\r\n$6\r\npsync2\r\n"))
 			reader.ReadString('\n')
 
-			// PSYNC
+
 			conn.Write([]byte("*3\r\n$5\r\nPSYNC\r\n$1\r\n?\r\n$2\r\n-1\r\n"))
-			
-			// Read FULLRESYNC response
 			reader.ReadString('\n')
 
-			// Read RDB file (bulk string format: $<length>\r\n<data>)
+			conn.Write([]byte("*3\r\n$8\r\nREPLCONF\r\n$3\r\nACK\r\n$1\r\n0\r\n"))
+			reader.ReadString('\n')
+
 			rdbLenLine, _ := reader.ReadString('\n')
 			var rdbLen int
 			fmt.Sscanf(rdbLenLine, "$%d", &rdbLen)
 			rdbData := make([]byte, rdbLen)
 			io.ReadFull(reader, rdbData)
-
-			// After RDB, handle propagated commands from master
 			handleReplicaCommands(conn)
 		}()
 	}

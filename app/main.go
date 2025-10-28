@@ -187,7 +187,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Start accepting connections
 	go func() {
 		for {
 			conn, err := l.Accept()
@@ -199,7 +198,6 @@ func main() {
 		}
 	}()
 
-	// If replica, initiate handshake with master
 	if ReplInfo.ReplicaOf != "" {
 		HandleHandShake()
 	}
