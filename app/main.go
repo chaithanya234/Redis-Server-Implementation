@@ -219,9 +219,6 @@ func handleReplicaCommands(conn net.Conn) {
                     currentOffset)
                 conn.Write([]byte(response))
                 
-                ReplInfo.mu.Lock()
-                ReplInfo.ReplicaOffset += cmdBytes
-                ReplInfo.mu.Unlock()
                 continue
             }
             
@@ -235,9 +232,11 @@ func handleReplicaCommands(conn net.Conn) {
             case "XADD":
                 HandleXaddCommand(nil, value.Array, storage)
             case "PING":
+                // just process
             default:
+                
             }
-            
+
             ReplInfo.mu.Lock()
             ReplInfo.ReplicaOffset += cmdBytes
             ReplInfo.mu.Unlock()
