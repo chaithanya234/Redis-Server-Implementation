@@ -133,6 +133,8 @@ func handleConnection(conn net.Conn) {
 				AddReplicaConn(conn)
 				// Keep connection open for propagation - block forever
 				select {}
+			case "WAIT":
+				HandleWaitCommand(conn, value.Array, storage)
 			default:
 				conn.Write([]byte("-ERR unknown command\r\n"))
 			}
@@ -141,7 +143,6 @@ func handleConnection(conn net.Conn) {
 }
 
 func handleReplicaCommands(conn net.Conn) {
-    defer RemoveReplicaConn(conn)
     reader := bufio.NewReader(conn)
     
     for {

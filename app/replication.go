@@ -56,23 +56,35 @@ func HandleHandShake() {
 			conn.Write([]byte("*3\r\n$5\r\nPSYNC\r\n$1\r\n?\r\n$2\r\n-1\r\n"))
 			reader.ReadString('\n')
 
-			rdbLenLine, _ := reader.ReadString('\n')
-			var rdbLen int
-			fmt.Sscanf(rdbLenLine, "$%d", &rdbLen)
-			rdbData := make([]byte, rdbLen)
-			io.ReadFull(reader, rdbData)
-			handleReplicaCommands(conn)
+			rdbLenLine, err := reader.ReadString('\n')
+            if err != nil {
+                fmt.Println("Failed to read RDB length:", err)
+                return
+            }
+            
+            var rdbLen int
+            fmt.Sscanf(rdbLenLine, "$%d", &rdbLen)
+            
+            rdbData := make([]byte, rdbLen)
+            _, err = io.ReadFull(reader, rdbData)
+            if err != nil {
+                fmt.Println("Failed to read RDB data:", err)
+                return
+            }
+			fmt.Println("Handshake completed, now listening for commands from master")
+            
+            handleReplicaCommands(conn)
 		}()
 	}
 }
 
 func HandleReplConfCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
-	if len(args) != 3 {
+	if len(args) < 2 {
 		conn.Write([]byte("-ERR unsupported REPLCONF sections\r\n"))
 		return
 	}
 	subCommand := strings.ToUpper(args[1].Bulk)
-	if subCommand == "GETSTACK" {
+	if subCommand == "GETACK" {
 		response := fmt.Sprintf("*3\r\n$8\r\nREPLCONF\r\n$3\r\nACK\r\n$%d\r\n%d\r\n", 
             len(fmt.Sprintf("%d", ReplInfo.MasterReplOffset)), 
             ReplInfo.MasterReplOffset)
@@ -96,4 +108,17 @@ func getEmptyRdbFileBytes() []byte {
 	data := "UkVESVMwMDEx+glyZWRpcy12ZXIFNy4yLjD6CnJlZGlzLWJpdHPAQPoFY3RpbWXCbQi8ZfoIdXNlZC1tZW3CsMQQAPoIYW9mLWJhc2XAAP/wbjv+wP9aog=="
 	decoded, _ := base64.StdEncoding.DecodeString(data)
 	return decoded
+}
+
+func HandleWaitCommand(conn net.Conn, args []resp.Value, storage *resp.Storage) {
+	if len(args) != 3 {
+		conn.Write([]byte("-ERR wrong number of arguments for 'wait' command\r\n"))
+		return
+	}
+
+	replicaConnsMu.Lock()
+    numReplicas := len(replicaConns)
+    replicaConnsMu.Unlock()
+    
+    conn.Write([]byte(fmt.Sprintf(":%d\r\n", numReplicas)))
 }
