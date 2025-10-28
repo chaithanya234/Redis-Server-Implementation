@@ -193,9 +193,7 @@ func handleConnection(conn net.Conn) {
     }
 }
 
-func handleReplicaCommands(conn net.Conn) {
-    reader := bufio.NewReader(conn)
-    
+func handleReplicaCommands(conn net.Conn, reader *bufio.Reader) {
     for {
         respParser := resp.NewResp(reader)
         value, err := respParser.Read()
@@ -235,9 +233,7 @@ func handleReplicaCommands(conn net.Conn) {
             case "XADD":
                 HandleXaddCommand(nil, value.Array, storage)
             case "PING":
-                // just process
             default:
-                
             }
             
             ReplInfo.mu.Lock()

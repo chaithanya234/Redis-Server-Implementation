@@ -73,7 +73,7 @@ func HandleHandShake() {
                 return
             }
             
-            handleReplicaCommands(conn)
+            handleReplicaCommands(conn, reader)
         }()
     }
 }
