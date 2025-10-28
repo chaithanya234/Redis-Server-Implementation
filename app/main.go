@@ -32,6 +32,7 @@ type ReplicationInfo struct {
     ReplicaOf        string
     MasterReplId     string
     MasterReplOffset int
+    ReplicaOffset    int
     mu               sync.Mutex
 }
 
@@ -121,6 +122,8 @@ func handleConnection(conn net.Conn) {
                 resp.HandleGetCommand(conn, value.Array, storage)
             case "CONFIG":
                 HandleConfigCommand(conn, value.Array)
+            case "KEYS":
+                HandleKeysCommand(conn, value.Array)
             case "RPUSH":
                 HandlePushCommand(conn, value.Array, lists, true)
             case "LPUSH":
@@ -174,6 +177,7 @@ func handleReplicaCommands(conn net.Conn) {
         respParser := resp.NewResp(reader)
         value, err := respParser.Read()
         if err != nil {
+            fmt.Println("Error reading from master:", err)
             return
         }
         
@@ -183,11 +187,18 @@ func handleReplicaCommands(conn net.Conn) {
             command := strings.ToUpper(value.Array[0].Bulk)
             
             if command == "REPLCONF" && len(value.Array) > 1 && strings.ToUpper(value.Array[1].Bulk) == "GETACK" {
+                ReplInfo.mu.Lock()
+                currentOffset := ReplInfo.ReplicaOffset
+                ReplInfo.mu.Unlock()
+                
                 response := fmt.Sprintf("*3\r\n$8\r\nREPLCONF\r\n$3\r\nACK\r\n$%d\r\n%d\r\n", 
-                    len(fmt.Sprintf("%d", ReplInfo.MasterReplOffset)), 
-                    ReplInfo.MasterReplOffset)
+                    len(fmt.Sprintf("%d", currentOffset)), 
+                    currentOffset)
                 conn.Write([]byte(response))
-                ReplInfo.MasterReplOffset += cmdBytes
+                
+                ReplInfo.mu.Lock()
+                ReplInfo.ReplicaOffset += cmdBytes
+                ReplInfo.mu.Unlock()
                 continue
             }
             
@@ -204,7 +215,9 @@ func handleReplicaCommands(conn net.Conn) {
             default:
             }
             
-            ReplInfo.MasterReplOffset += cmdBytes
+            ReplInfo.mu.Lock()
+            ReplInfo.ReplicaOffset += cmdBytes
+            ReplInfo.mu.Unlock()
         }
     }
 }
@@ -236,6 +249,7 @@ func main() {
     ReplInfo = &ReplicationInfo{
         MasterReplId:     "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb",
         MasterReplOffset: 0,
+        ReplicaOffset:    0,
     }
 
     port := flag.Int("port", 6379, "port number to listen on")
@@ -243,6 +257,10 @@ func main() {
     flag.StringVar(&config.Dir, "dir", "", "directory for RDB file")
     flag.StringVar(&config.Dbfilename, "dbfilename", "", "RDB filename")
     flag.Parse()
+
+    if err := LoadRDBFile(); err != nil {
+        fmt.Println("Failed to load RDB file:", err)
+    }
 
     address := fmt.Sprintf("0.0.0.0:%d", *port)
     l, err := net.Listen("tcp", address)

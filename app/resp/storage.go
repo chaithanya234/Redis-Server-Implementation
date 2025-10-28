@@ -43,6 +43,32 @@ func (s *Storage) SetWithExpiration(key, value string, duration time.Duration) {
     }
 }
 
+func (s *Storage) SetWithExpiry(key, value string, expiresAt time.Time) {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    
+    s.Data[key] = &StorageItem{
+        Value:     value,
+        ExpiresAt: expiresAt,
+    }
+}
+
+func (s *Storage) GetAllKeys() []string {
+    s.mu.RLock()
+    defer s.mu.RUnlock()
+    
+    keys := make([]string, 0)
+    now := time.Now()
+    
+    for key, item := range s.Data {
+        if item.ExpiresAt.IsZero() || now.Before(item.ExpiresAt) {
+            keys = append(keys, key)
+        }
+    }
+    
+    return keys
+}
+
 func (s *Storage) Get(key string) (interface{}, bool) {
     s.mu.RLock()
     item, exists := s.Data[key]
