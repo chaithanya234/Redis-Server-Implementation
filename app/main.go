@@ -108,7 +108,11 @@ func handleConnection(conn net.Conn) {
             
             switch command {
             case "PING":
-                conn.Write([]byte("+PONG\r\n"))
+                if isClientSubscribed(conn) {
+                    conn.Write([]byte("*2\r\n$4\r\npong\r\n$0\r\n\r\n"))
+                } else {
+                    conn.Write([]byte("+PONG\r\n"))
+                }
             case "ECHO":
                 if len(value.Array) >= 2 {
                     message := value.Array[1].Bulk
