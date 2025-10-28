@@ -84,7 +84,10 @@ func PropagateToReplicas(cmd []resp.Value) int {
 }
 
 func handleConnection(conn net.Conn) {
-    defer conn.Close()
+    defer func() {
+        removeClientSubscriptions(conn)
+        conn.Close()
+    }()
     respParser := resp.NewResp(bufio.NewReader(conn))
     
     for {
@@ -163,6 +166,12 @@ func handleConnection(conn net.Conn) {
                 select {}
             case "WAIT":
                 HandleWaitCommand(conn, value.Array, storage)
+            case "SUBSCRIBE":
+                HandleSubscribeCommand(conn, value.Array)
+            case "PUBLISH":
+                HandlePublishCommand(conn, value.Array)
+            case "UNSUBSCRIBE":
+                HandleUnsubscribeCommand(conn, value.Array)
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
             }
