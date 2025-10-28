@@ -1,145 +1,167 @@
 package main
 
 import (
-	"bufio"
-	"container/list"
-	"flag"
-	"fmt"
-	"net"
-	"os"
-	"strings"
-	"sync"
+    "bufio"
+    "container/list"
+    "flag"
+    "fmt"
+    "net"
+    "os"
+    "strings"
+    "sync"
 
-	"github.com/codecrafters-io/redis-starter-go/app/resp"
+    "github.com/codecrafters-io/redis-starter-go/app/resp"
 )
 
+type ReplicaInfo struct {
+    conn   net.Conn
+    offset int
+    mu     sync.Mutex
+}
+
 var (
-	storage        *resp.Storage
-	lists          map[string]*list.List
-	ReplInfo       *ReplicationInfo
-	replicaConnsMu sync.Mutex
-	replicaConns   []net.Conn
+    storage        *resp.Storage
+    lists          map[string]*list.List
+    ReplInfo       *ReplicationInfo
+    replicaConnsMu sync.Mutex
+    replicaConns   []*ReplicaInfo
 )
 
 type ReplicationInfo struct {
-	ReplicaOf        string
-	MasterReplId     string
-	MasterReplOffset int
+    ReplicaOf        string
+    MasterReplId     string
+    MasterReplOffset int
+    mu               sync.Mutex
 }
 
 func AddReplicaConn(conn net.Conn) {
-	replicaConnsMu.Lock()
-	defer replicaConnsMu.Unlock()
-	replicaConns = append(replicaConns, conn)
+    replicaConnsMu.Lock()
+    defer replicaConnsMu.Unlock()
+    replicaConns = append(replicaConns, &ReplicaInfo{
+        conn:   conn,
+        offset: 0,
+    })
 }
 
 func RemoveReplicaConn(conn net.Conn) {
-	replicaConnsMu.Lock()
-	defer replicaConnsMu.Unlock()
-	for i, c := range replicaConns {
-		if c == conn {
-			replicaConns = append(replicaConns[:i], replicaConns[i+1:]...)
-			c.Close()
-			break
-		}
-	}
+    replicaConnsMu.Lock()
+    defer replicaConnsMu.Unlock()
+    for i, r := range replicaConns {
+        if r.conn == conn {
+            replicaConns = append(replicaConns[:i], replicaConns[i+1:]...)
+            r.conn.Close()
+            break
+        }
+    }
 }
 
-func PropagateToReplicas(cmd []resp.Value) {
-	replicaConnsMu.Lock()
-	defer replicaConnsMu.Unlock()
-	for i := 0; i < len(replicaConns); i++ {
-		c := replicaConns[i]
-		var b strings.Builder
-		b.WriteString(fmt.Sprintf("*%d\r\n", len(cmd)))
-		for _, val := range cmd {
-			s := val.Bulk
-			b.WriteString(fmt.Sprintf("$%d\r\n%s\r\n", len(s), s))
-		}
-		_, err := c.Write([]byte(b.String()))
-		if err != nil {
-			c.Close()
-			replicaConns = append(replicaConns[:i], replicaConns[i+1:]...)
-			i--
-		}
-	}
+func PropagateToReplicas(cmd []resp.Value) int {
+    replicaConnsMu.Lock()
+    defer replicaConnsMu.Unlock()
+    
+    var b strings.Builder
+    b.WriteString(fmt.Sprintf("*%d\r\n", len(cmd)))
+    for _, val := range cmd {
+        s := val.Bulk
+        b.WriteString(fmt.Sprintf("$%d\r\n%s\r\n", len(s), s))
+    }
+    cmdBytes := []byte(b.String())
+    bytesWritten := len(cmdBytes)
+    
+    for i := 0; i < len(replicaConns); i++ {
+        r := replicaConns[i]
+        _, err := r.conn.Write(cmdBytes)
+        if err != nil {
+            r.conn.Close()
+            replicaConns = append(replicaConns[:i], replicaConns[i+1:]...)
+            i--
+        }
+    }
+    
+    return bytesWritten
 }
 
 func handleConnection(conn net.Conn) {
-	defer conn.Close()
-	respParser := resp.NewResp(bufio.NewReader(conn))
-	
-	for {
-		value, err := respParser.Read()
-		if err != nil {
-			return
-		}
+    defer conn.Close()
+    respParser := resp.NewResp(bufio.NewReader(conn))
+    
+    for {
+        value, err := respParser.Read()
+        if err != nil {
+            return
+        }
 
-		if value.Typ == "array" && len(value.Array) > 0 {
-			command := strings.ToUpper(value.Array[0].Bulk)
-			switch command {
-			case "PING":
-				conn.Write([]byte("+PONG\r\n"))
-			case "ECHO":
-				if len(value.Array) >= 2 {
-					message := value.Array[1].Bulk
-					response := fmt.Sprintf("$%d\r\n%s\r\n", len(message), message)
-					conn.Write([]byte(response))
-				} else {
-					conn.Write([]byte("-ERR wrong number of arguments for 'echo' command\r\n"))
-				}
-			case "SET":
-				resp.HandleSetCommand(conn, value.Array, storage)
-				PropagateToReplicas(value.Array)
-			case "DEL":
-				resp.HandleDelCommand(conn, value.Array, storage)
-				PropagateToReplicas(value.Array)
-			case "GET":
-				resp.HandleGetCommand(conn, value.Array, storage)
-			case "RPUSH":
-				HandlePushCommand(conn, value.Array, lists, true)
-			case "LPUSH":
-				HandlePushCommand(conn, value.Array, lists, false)
-			case "LRANGE":
-				HandleLrangeCommand(conn, value.Array, lists)
-			case "LLEN":
-				HandleLlenCommand(conn, value.Array, lists)
-			case "LPOP":
-				HandleLpopCommand(conn, value.Array, lists)
-			case "BLPOP":
-				HandleBlpopCommand(conn, value.Array, lists)
-			case "TYPE":
-				HandleTypeCommand(conn, value.Array, storage)
-			case "XADD":
-				HandleXaddCommand(conn, value.Array, storage)
-			case "XRANGE":
-				HandleXrangeCommand(conn, value.Array, storage)
-			case "XREAD":
-				HandleXreadCommand(conn, value.Array, storage)
-			case "INCR":
-				resp.HandleIncrCommand(conn, value.Array, storage)
-			case "MULTI":
-				resp.HandleMultiCommand(conn, value.Array, storage)
-			case "EXEC":
-				resp.HandleExecCommand(conn, value.Array, storage)
-			case "DISCARD":
-				resp.HandleDiscardCommand(conn, value.Array, storage)
-			case "INFO":
-				HandleInfoReplicationCommand(conn, value.Array, storage)
-			case "REPLCONF":
-				HandleReplConfCommand(conn, value.Array, storage)
-			case "PSYNC":
-				HandlePsyncCommand(conn, value.Array, storage)
-				AddReplicaConn(conn)
-				// Keep connection open for propagation - block forever
-				select {}
-			case "WAIT":
-				HandleWaitCommand(conn, value.Array, storage)
-			default:
-				conn.Write([]byte("-ERR unknown command\r\n"))
-			}
-		}
-	}
+        if value.Typ == "array" && len(value.Array) > 0 {
+            command := strings.ToUpper(value.Array[0].Bulk)
+            switch command {
+            case "PING":
+                conn.Write([]byte("+PONG\r\n"))
+            case "ECHO":
+                if len(value.Array) >= 2 {
+                    message := value.Array[1].Bulk
+                    response := fmt.Sprintf("$%d\r\n%s\r\n", len(message), message)
+                    conn.Write([]byte(response))
+                } else {
+                    conn.Write([]byte("-ERR wrong number of arguments for 'echo' command\r\n"))
+                }
+            case "SET":
+                resp.HandleSetCommand(conn, value.Array, storage)
+                bytesWritten := PropagateToReplicas(value.Array)
+                ReplInfo.mu.Lock()
+                ReplInfo.MasterReplOffset += bytesWritten
+                ReplInfo.mu.Unlock()
+            case "DEL":
+                resp.HandleDelCommand(conn, value.Array, storage)
+                bytesWritten := PropagateToReplicas(value.Array)
+                ReplInfo.mu.Lock()
+                ReplInfo.MasterReplOffset += bytesWritten
+                ReplInfo.mu.Unlock()
+            case "GET":
+                resp.HandleGetCommand(conn, value.Array, storage)
+            case "RPUSH":
+                HandlePushCommand(conn, value.Array, lists, true)
+            case "LPUSH":
+                HandlePushCommand(conn, value.Array, lists, false)
+            case "LRANGE":
+                HandleLrangeCommand(conn, value.Array, lists)
+            case "LLEN":
+                HandleLlenCommand(conn, value.Array, lists)
+            case "LPOP":
+                HandleLpopCommand(conn, value.Array, lists)
+            case "BLPOP":
+                HandleBlpopCommand(conn, value.Array, lists)
+            case "TYPE":
+                HandleTypeCommand(conn, value.Array, storage)
+            case "XADD":
+                HandleXaddCommand(conn, value.Array, storage)
+            case "XRANGE":
+                HandleXrangeCommand(conn, value.Array, storage)
+            case "XREAD":
+                HandleXreadCommand(conn, value.Array, storage)
+            case "INCR":
+                resp.HandleIncrCommand(conn, value.Array, storage)
+            case "MULTI":
+                resp.HandleMultiCommand(conn, value.Array, storage)
+            case "EXEC":
+                resp.HandleExecCommand(conn, value.Array, storage)
+            case "DISCARD":
+                resp.HandleDiscardCommand(conn, value.Array, storage)
+            case "INFO":
+                HandleInfoReplicationCommand(conn, value.Array, storage)
+            case "REPLCONF":
+                HandleReplConfCommand(conn, value.Array, storage)
+            case "PSYNC":
+                HandlePsyncCommand(conn, value.Array, storage)
+                AddReplicaConn(conn)
+                go listenForReplicaAcks(conn)
+                select {}
+            case "WAIT":
+                HandleWaitCommand(conn, value.Array, storage)
+            default:
+                conn.Write([]byte("-ERR unknown command\r\n"))
+            }
+        }
+    }
 }
 
 func handleReplicaCommands(conn net.Conn) {
@@ -176,7 +198,6 @@ func handleReplicaCommands(conn net.Conn) {
             case "XADD":
                 HandleXaddCommand(nil, value.Array, storage)
             case "PING":
-                // no response
             default:
             }
             
@@ -195,52 +216,50 @@ func calculateRespBytes(value resp.Value) int {
     
     for _, item := range value.Array {
         bulk := item.Bulk
-        // $<length>\r\n<data>\r\n
         total += len(fmt.Sprintf("$%d\r\n", len(bulk)))
         total += len(bulk)
-        total += 2 // \r\n
+        total += 2
     }
     
     return total
 }
 
-
 func main() {
-	fmt.Println("Logs from your program will appear here!")
+    fmt.Println("Logs from your program will appear here!")
 
-	storage = resp.NewStorage()
-	lists = make(map[string]*list.List)
+    storage = resp.NewStorage()
+    lists = make(map[string]*list.List)
 
-	ReplInfo = &ReplicationInfo{
-		MasterReplId:     "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb",
-		MasterReplOffset: 0,
-	}
+    ReplInfo = &ReplicationInfo{
+        MasterReplId:     "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb",
+        MasterReplOffset: 0,
+    }
 
-	port := flag.Int("port", 6379, "port number to listen on")
-	flag.StringVar(&ReplInfo.ReplicaOf, "replicaof", "", "replicaof master host and port")
-	flag.Parse()
+    port := flag.Int("port", 6379, "port number to listen on")
+    flag.StringVar(&ReplInfo.ReplicaOf, "replicaof", "", "replicaof master host and port")
+    flag.Parse()
 
-	address := fmt.Sprintf("0.0.0.0:%d", *port)
-	l, err := net.Listen("tcp", address)
-	if err != nil {
-		fmt.Println("Failed to bind to port", *port)
-		os.Exit(1)
-	}
+    address := fmt.Sprintf("0.0.0.0:%d", *port)
+    l, err := net.Listen("tcp", address)
+    if err != nil {
+        fmt.Println("Failed to bind to port", *port)
+        os.Exit(1)
+    }
 
-	go func() {
-		for {
-			conn, err := l.Accept()
-			if err != nil {
-				fmt.Println("Error accepting connection:", err)
-				continue
-			}
-			go handleConnection(conn)
-		}
-	}()
+    go func() {
+        for {
+            conn, err := l.Accept()
+            if err != nil {
+                fmt.Println("Error accepting connection:", err)
+                continue
+            }
+            go handleConnection(conn)
+        }
+    }()
 
-	if ReplInfo.ReplicaOf != "" {
-		HandleHandShake()
-	}
+    if ReplInfo.ReplicaOf != "" {
+        HandleHandShake()
+    }
 
-	select {}
+    select {}
 }
