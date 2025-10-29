@@ -186,6 +186,14 @@ func handleConnection(conn net.Conn) {
                 HandlePublishCommand(conn, value.Array)
             case "QUIT":
                 return
+            case "ZADD":
+                HandleZaddCommand(conn, value.Array)
+            case "ZRANGE":
+                HandleZrangeCommand(conn, value.Array)
+            case "ZCARD":
+                HandleZcardCommand(conn, value.Array)
+            case "ZREM":
+                HandleZremCommand(conn, value.Array)
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
             }
