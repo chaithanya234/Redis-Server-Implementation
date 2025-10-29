@@ -200,6 +200,13 @@ func handleConnection(conn net.Conn) {
                 HandleZscoreCommand(conn, value.Array)
             case "GEOADD":
                 HandleGeoaddCommand(conn, value.Array)
+            case "GEOPOS":
+                HandleGeoposCommand(conn, value.Array)
+            case "GEODIST":
+                HandleGeodistCommand(conn, value.Array)
+            case "GEOSEARCH":
+                HandleGeosearchCommand(conn, value.Array)
+
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
             }
