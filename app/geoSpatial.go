@@ -26,20 +26,37 @@ func validateCoordinates(longitude, latitude float64) error {
 }
 
 func geohashEncode(longitude, latitude float64) uint64 {
-    lonNormalized := (longitude - MinLongitude) / (MaxLongitude - MinLongitude)
-    latNormalized := (latitude - MinLatitude) / (MaxLatitude - MinLatitude)
+    lonBits := encodeCoordinate(longitude, MinLongitude, MaxLongitude, 26)
+    latBits := encodeCoordinate(latitude, MinLatitude, MaxLatitude, 26)
     
-    lonBits := uint64(lonNormalized * float64(uint64(1)<<26))
-    latBits := uint64(latNormalized * float64(uint64(1)<<26))
+    return interleaveBits(lonBits, latBits)
+}
+
+func encodeCoordinate(value, min, max float64, bits int) uint64 {
+    var hash uint64
     
-    
-    var geohash uint64
-    for i := uint(0); i < 26; i++ {
-        geohash |= ((lonBits >> i) & 1) << (i * 2)
-        geohash |= ((latBits >> i) & 1) << (i*2 + 1)
+    for i := 0; i < bits; i++ {
+        mid := (min + max) / 2.0
+        if value >= mid {
+            hash |= 1 << uint(bits-1-i)
+            min = mid
+        } else {
+            max = mid
+        }
     }
     
-    return geohash
+    return hash
+}
+
+func interleaveBits(lonBits, latBits uint64) uint64 {
+    var result uint64
+    
+    for i := uint(0); i < 26; i++ {
+        result |= ((lonBits >> (25 - i)) & 1) << (51 - i*2)
+        result |= ((latBits >> (25 - i)) & 1) << (50 - i*2)
+    }
+    
+    return result
 }
 
 func HandleGeoaddCommand(conn net.Conn, args []resp.Value) {
