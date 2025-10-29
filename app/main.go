@@ -196,6 +196,8 @@ func handleConnection(conn net.Conn) {
                 HandleZremCommand(conn, value.Array)
             case "ZRANK":
                 HandleZrankCommand(conn, value.Array)
+            case "ZSCORE":
+                HandleZscoreCommand(conn, value.Array)
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
             }

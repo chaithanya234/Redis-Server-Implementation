@@ -377,3 +377,35 @@ func HandleZrankCommand(conn net.Conn, args []resp.Value) {
 
     conn.Write([]byte("$-1\r\n"))
 }
+
+func HandleZscoreCommand(conn net.Conn, args []resp.Value) {
+    if len(args) != 3 {
+        conn.Write([]byte("-ERR wrong number of arguments for 'zscore' command\r\n"))
+        return
+    }
+
+    key := args[1].Bulk
+    member := args[2].Bulk
+
+    sortedSetsMu.RLock()
+    zset, exists := sortedSets[key]
+    sortedSetsMu.RUnlock()
+
+    if !exists {
+        conn.Write([]byte("$-1\r\n"))
+        return
+    }
+
+    zset.mu.RLock()
+    score, memberExists := zset.Dict[member]
+    zset.mu.RUnlock()
+
+    if !memberExists {
+        conn.Write([]byte("$-1\r\n"))
+        return
+    }
+
+    scoreStr := strconv.FormatFloat(score, 'f', -1, 64)
+    response := fmt.Sprintf("$%d\r\n%s\r\n", len(scoreStr), scoreStr)
+    conn.Write([]byte(response))
+}
