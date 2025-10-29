@@ -334,3 +334,46 @@ func HandleZremCommand(conn net.Conn, args []resp.Value) {
     response := fmt.Sprintf(":%d\r\n", removedCount)
     conn.Write([]byte(response))
 }
+
+func HandleZrankCommand(conn net.Conn, args []resp.Value) {
+    if len(args) != 3 {
+        conn.Write([]byte("-ERR wrong number of arguments for 'zrank' command\r\n"))
+        return
+    }
+
+    key := args[1].Bulk
+    member := args[2].Bulk
+
+    sortedSetsMu.RLock()
+    zset, exists := sortedSets[key]
+    sortedSetsMu.RUnlock()
+
+    if !exists {
+        conn.Write([]byte("$-1\r\n"))
+        return
+    }
+
+    zset.mu.RLock()
+    defer zset.mu.RUnlock()
+
+    _, memberExists := zset.Dict[member]
+    if !memberExists {
+        conn.Write([]byte("$-1\r\n"))
+        return
+    }
+
+    rank := 0
+    current := zset.SkipList.Header.Forward[0]
+
+    for current != nil {
+        if current.Member == member {
+            response := fmt.Sprintf(":%d\r\n", rank)
+            conn.Write([]byte(response))
+            return
+        }
+        rank++
+        current = current.Forward[0]
+    }
+
+    conn.Write([]byte("$-1\r\n"))
+}

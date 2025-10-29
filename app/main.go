@@ -194,6 +194,8 @@ func handleConnection(conn net.Conn) {
                 HandleZcardCommand(conn, value.Array)
             case "ZREM":
                 HandleZremCommand(conn, value.Array)
+            case "ZRANK":
+                HandleZrankCommand(conn, value.Array)
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
             }
