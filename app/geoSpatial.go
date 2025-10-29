@@ -13,7 +13,6 @@ const (
     MinLatitude  = -85.05112878
     MaxLongitude = 180.0
     MinLongitude = -180.0
-    GeohashStep  = 26 
 )
 
 func validateCoordinates(longitude, latitude float64) error {
@@ -27,30 +26,20 @@ func validateCoordinates(longitude, latitude float64) error {
 }
 
 func geohashEncode(longitude, latitude float64) uint64 {
-    lonBits := encodeRange(longitude, MinLongitude, MaxLongitude, GeohashStep)
-    latBits := encodeRange(latitude, MinLatitude, MaxLatitude, GeohashStep)
+    lonNormalized := (longitude - MinLongitude) / (MaxLongitude - MinLongitude)
+    latNormalized := (latitude - MinLatitude) / (MaxLatitude - MinLatitude)
+    
+    lonBits := uint64(lonNormalized * float64(uint64(1)<<26))
+    latBits := uint64(latNormalized * float64(uint64(1)<<26))
+    
     
     var geohash uint64
-    for i := 0; i < GeohashStep; i++ {
+    for i := uint(0); i < 26; i++ {
         geohash |= ((lonBits >> i) & 1) << (i * 2)
         geohash |= ((latBits >> i) & 1) << (i*2 + 1)
     }
     
     return geohash
-}
-
-func encodeRange(value, min, max float64, bits int) uint64 {
-    var hash uint64
-    for i := 0; i < bits; i++ {
-        mid := (min + max) / 2.0
-        if value >= mid {
-            hash |= 1 << i
-            min = mid
-        } else {
-            max = mid
-        }
-    }
-    return hash
 }
 
 func HandleGeoaddCommand(conn net.Conn, args []resp.Value) {
