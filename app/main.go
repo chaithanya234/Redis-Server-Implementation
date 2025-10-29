@@ -198,6 +198,8 @@ func handleConnection(conn net.Conn) {
                 HandleZrankCommand(conn, value.Array)
             case "ZSCORE":
                 HandleZscoreCommand(conn, value.Array)
+            case "GEOADD":
+                HandleGeoaddCommand(conn, value.Array)
             default:
                 conn.Write([]byte("-ERR unknown command\r\n"))
             }
